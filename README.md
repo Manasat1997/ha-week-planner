@@ -1,1 +1,150 @@
-# ha-week-planner
+# Week Planner for Home Assistant
+
+Week schedules that **every user can edit on the dashboard**, including users
+without admin rights. Each day is a bar you can drag on your phone. A plan can
+switch on/off, set a number (for example a target temperature) or pick one of
+a few fixed options (for example a blind position).
+
+> [!WARNING]
+> **This integration is AI-generated ("vibe-coded").** The code was written
+> mostly by an AI assistant (Claude) and reviewed and tested by a human only to
+> a limited extent. Read the code before you rely on it, and test it with
+> something harmless first.
+>
+> **Maintenance is irregular.** This is a personal hobby project. Issues and
+> pull requests are welcome, but answers, fixes and updates may take a long
+> time or may not happen at all. There is no support guarantee.
+
+## Why
+
+The built-in schedule helper of Home Assistant can only be edited by admins,
+and its settings dialog also shows name, entity ID and area, which are easy to
+break by accident. Week Planner keeps the setup (name, type, value range) with
+the admin and lets everybody else change only the times and values.
+
+## Features
+
+- Three plan types:
+  - **On/off**: a `binary_sensor`, `on` inside a time block, `off` outside.
+  - **Number**: a `sensor` with unit, minimum, maximum and step. Each block has
+    its own value, a default value applies outside of the blocks.
+  - **Selection**: a `sensor` with fixed options, one option per block plus a
+    default.
+- `next_event` attribute like the built-in schedule helper (time of the next
+  change), plus `next_value` for number and selection plans. Adjacent blocks
+  with the same value count as one, so `next_event` never reports a fake change
+  at midnight.
+- Action `week_planner.set_schedule` that only needs the *control* permission
+  on the entity, so regular users can call it.
+- Lovelace card with one draggable bar per weekday, made for touch screens.
+  It is shipped with the integration and loaded automatically, no manual
+  resource needed.
+- English and German. Each user sees the language of their own profile.
+- Plans are stored in `.storage` and are part of normal backups.
+
+## Installation
+
+### Marketplace (HACS)
+
+1. Open the Marketplace (HACS), menu → *Custom repositories*.
+2. Add `https://github.com/Manasat1997/ha-week-planner` with category
+   *Integration*.
+3. Install **Week Planner** and restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/week_planner` into the `custom_components` folder of
+your configuration and restart Home Assistant.
+
+## Create a plan (admin, once)
+
+*Settings → Devices & services → Helpers → Create helper → Week Planner*
+(or *Add integration → Week Planner*).
+
+1. Enter a name and choose the type. The type cannot be changed later.
+2. For a number plan enter minimum, maximum, step and optionally a unit and a
+   device class. For a selection plan enter the options.
+
+A new plan is empty: on/off plans are `off`, number and selection plans are
+`unknown` until a default value or a block is set.
+
+## The card
+
+```yaml
+type: custom:week-planner-card
+entity: sensor.living_room_target_temperature
+title: Heating times   # optional, defaults to the entity name
+step_minutes: 15       # optional, grid when dragging
+```
+
+- Tap a free spot on a bar to add a one-hour block.
+- Drag a block to move it. Tap it to select it: round grips appear below its
+  edges for changing start and end, and a panel opens with exact times, the
+  value, *Delete* and *Copy this day to …*.
+- Number and selection plans show their default value above the bars, tap it
+  to change it.
+- Every change is saved immediately.
+
+## Actions
+
+### `week_planner.set_schedule`
+
+Days that are not given stay unchanged. An empty list clears a day. Times use
+`HH:MM`, `24:00` is allowed as the end of a block. Blocks of one day must not
+overlap.
+
+```yaml
+action: week_planner.set_schedule
+target:
+    entity_id: sensor.living_room_target_temperature
+data:
+    default_value: 18
+    monday:
+        - from: "06:00"
+          to: "08:30"
+          value: 21.5
+        - from: "17:00"
+          to: "22:00"
+          value: 21
+    tuesday: []
+```
+
+On/off plans have no `value` and no `default_value`.
+
+### `week_planner.get_schedule`
+
+Returns the plan in the same format.
+
+## Using a plan in automations and blueprints
+
+The state and `next_event` look like the built-in schedule helper. To let a
+blueprint accept both, extend the entity selector filter:
+
+```yaml
+selector:
+    entity:
+        filter:
+            - domain: schedule
+            - domain: binary_sensor
+              integration: week_planner
+```
+
+## Permissions
+
+The card and the action need the *control* permission on the entity. Regular
+(non-admin) users have it by default. Creating, renaming or deleting a plan
+stays an admin task.
+
+## Development
+
+```bash
+pip install pytest-homeassistant-custom-component
+pytest
+```
+
+The time logic lives in `schedule_logic.py` without any Home Assistant
+dependency and is tested separately (midnight, daylight saving time, merging).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

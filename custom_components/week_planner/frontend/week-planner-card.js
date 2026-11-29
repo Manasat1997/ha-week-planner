@@ -1,0 +1,1244 @@
+/**
+ * Week Planner card
+ *
+ * Shows the week plan of one Week Planner entity as seven draggable bars
+ * (Monday to Sunday) and saves every change with the
+ * `week_planner.set_schedule` action. Works for non-admin users.
+ *
+ * Plain JavaScript web component without a build step, on purpose:
+ * easy to read and to maintain.
+ */
+
+const DOMAIN = "week_planner";
+const CARD_TAG = "week-planner-card";
+const EDITOR_TAG = "week-planner-card-editor";
+const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+const MINUTES_PER_DAY = 24 * 60;
+const DEFAULT_STEP_MINUTES = 15;
+const NEW_BLOCK_MINUTES = 60;
+// Pointer movement (in pixels) below which a gesture counts as a tap.
+const TAP_TOLERANCE_PX = 6;
+// Value changes with +/- are collected for this long before saving.
+const VALUE_SAVE_DELAY_MS = 700;
+
+// Colors for the options of selection plans (in option order).
+const OPTION_COLORS = [
+    "#2196f3", "#ff9800", "#4caf50", "#9c27b0", "#f44336",
+    "#009688", "#795548", "#3f51b5", "#cddc39", "#607d8b",
+];
+
+// --------------------------------------------------------------------------
+// Translations. The language follows the user's profile in Home Assistant.
+// --------------------------------------------------------------------------
+
+const TRANSLATIONS = {
+    en: {
+        days_short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        days_long: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        on: "On",
+        off: "Off",
+        unknown: "Not set",
+        now: "Now",
+        next: "Next change",
+        never: "No change planned",
+        default_value: "Outside of blocks",
+        from: "From",
+        to: "To",
+        value: "Value",
+        delete: "Delete",
+        close: "Close",
+        clear: "Clear",
+        copy_day: "Copy this day to …",
+        apply: "Apply",
+        hint: "Tap a free spot to add a block. Drag blocks to move them, tap one to edit it.",
+        error_overlap: "This time overlaps another block.",
+        error_order: "The start must be before the end.",
+        error_entity: "Entity not found",
+        error_save: "Could not save",
+        editor_entity: "Entity",
+        editor_title: "Title (optional)",
+        editor_step: "Drag step in minutes",
+    },
+    de: {
+        days_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
+        days_long: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
+        on: "An",
+        off: "Aus",
+        unknown: "Nicht gesetzt",
+        now: "Jetzt",
+        next: "Nächster Wechsel",
+        never: "Kein Wechsel geplant",
+        default_value: "Außerhalb der Abschnitte",
+        from: "Von",
+        to: "Bis",
+        value: "Wert",
+        delete: "Löschen",
+        close: "Schließen",
+        clear: "Leeren",
+        copy_day: "Diesen Tag kopieren nach …",
+        apply: "Übernehmen",
+        hint: "Auf eine freie Stelle tippen fügt einen Abschnitt hinzu. Abschnitte zum Verschieben ziehen, zum Bearbeiten antippen.",
+        error_overlap: "Diese Zeit überschneidet sich mit einem anderen Abschnitt.",
+        error_order: "Der Beginn muss vor dem Ende liegen.",
+        error_entity: "Entität nicht gefunden",
+        error_save: "Speichern fehlgeschlagen",
+        editor_entity: "Entität",
+        editor_title: "Titel (optional)",
+        editor_step: "Raster beim Ziehen in Minuten",
+    },
+};
+
+function languageOf(hass) {
+    const language = (hass && (hass.locale?.language || hass.language)) || "en";
+    return language.toLowerCase().startsWith("de") ? "de" : "en";
+}
+
+function translate(hass, key) {
+    const texts = TRANSLATIONS[languageOf(hass)];
+    return texts[key] ?? TRANSLATIONS.en[key] ?? key;
+}
+
+// --------------------------------------------------------------------------
+// Small helpers
+// --------------------------------------------------------------------------
+
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+/** "06:30" -> 390, "24:00" -> 1440. */
+function parseTime(text) {
+    const [hours, minutes] = String(text).split(":").map(Number);
+    return hours * 60 + minutes;
+}
+
+/** 390 -> "06:30". */
+function formatTime(minutes) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return `${String(hours).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
+
+function clamp(value, minimum, maximum) {
+    return Math.min(Math.max(value, minimum), maximum);
+}
+
+function snap(minutes, step) {
+    return Math.round(minutes / step) * step;
+}
+
+function decimalsOf(step) {
+    const text = String(step ?? 1);
+    return text.includes(".") ? text.split(".")[1].length : 0;
+}
+
+/** Index of the current weekday with Monday = 0. */
+function todayIndex(date) {
+    return (date.getDay() + 6) % 7;
+}
+
+// --------------------------------------------------------------------------
+// The card
+// --------------------------------------------------------------------------
+
+class WeekPlannerCard extends HTMLElement {
+    constructor() {
+        super();
+        this.attachShadow({ mode: "open" });
+        this._config = null;
+        this._hass = null;
+        this._stateObj = null;
+        // Local working copy of the plan: { default_value, days: { monday: [{start, end, value}] } }
+        this._plan = null;
+        // Selected element: { day, index } for a block, { isDefault: true } or null.
+        this._selection = null;
+        this._copyTargets = new Set();
+        this._showCopy = false;
+        this._lastValue = undefined;
+        this._error = "";
+        this._gesture = null;
+        this._pendingSave = null;
+        this._clockTimer = null;
+    }
+
+    // ----- Home Assistant card API -----
+
+    static getConfigElement() {
+        return document.createElement(EDITOR_TAG);
+    }
+
+    static getStubConfig(hass) {
+        const entity = Object.keys(hass.states).find(
+            (entityId) => hass.states[entityId].attributes?.schedule_type !== undefined
+                && hass.states[entityId].attributes?.schedule !== undefined,
+        );
+        return { entity: entity || "" };
+    }
+
+    setConfig(config) {
+        if (!config || !config.entity) {
+            throw new Error("Please define an entity (Week Planner).");
+        }
+        this._config = { step_minutes: DEFAULT_STEP_MINUTES, ...config };
+        this._render();
+    }
+
+    set hass(hass) {
+        const languageChanged = languageOf(hass) !== languageOf(this._hass);
+        this._hass = hass;
+        const stateObj = hass.states[this._config?.entity];
+
+        // Only rebuild when our entity changed, never in the middle of a gesture
+        // or while a change is still waiting to be saved.
+        if (stateObj !== this._stateObj || languageChanged) {
+            this._stateObj = stateObj;
+            if (!this._gesture && !this._pendingSave) {
+                this._loadPlanFromState();
+                this._render();
+            }
+        }
+    }
+
+    getCardSize() {
+        return 6;
+    }
+
+    getGridOptions() {
+        return { columns: 12, min_columns: 6, rows: "auto" };
+    }
+
+    connectedCallback() {
+        // Move the "now" line once a minute.
+        this._clockTimer = setInterval(() => this._updateNowLine(), 60 * 1000);
+    }
+
+    disconnectedCallback() {
+        clearInterval(this._clockTimer);
+        this._clockTimer = null;
+    }
+
+    // ----- Plan handling -----
+
+    get _scheduleType() {
+        return this._stateObj?.attributes?.schedule_type || "bool";
+    }
+
+    get _step() {
+        return Math.max(1, Number(this._config.step_minutes) || DEFAULT_STEP_MINUTES);
+    }
+
+    _loadPlanFromState() {
+        const schedule = this._stateObj?.attributes?.schedule;
+        if (!schedule) {
+            this._plan = null;
+            return;
+        }
+        const days = {};
+        for (const day of WEEKDAYS) {
+            days[day] = (schedule[day] || []).map((block) => ({
+                start: parseTime(block.from),
+                end: parseTime(block.to),
+                value: this._scheduleType === "bool" ? true : block.value,
+            }));
+        }
+        this._plan = { default_value: schedule.default_value ?? null, days };
+
+        // Drop a selection that no longer exists.
+        if (this._selection && !this._selection.isDefault) {
+            const blocks = days[this._selection.day] || [];
+            if (!blocks[this._selection.index]) {
+                this._selection = null;
+            }
+        }
+    }
+
+    /** Value for a newly created block. */
+    _newBlockValue() {
+        const attributes = this._stateObj.attributes;
+        if (this._scheduleType === "bool") {
+            return true;
+        }
+        if (this._lastValue !== undefined && this._lastValue !== null) {
+            return this._lastValue;
+        }
+        if (this._scheduleType === "select") {
+            return attributes.options?.[0];
+        }
+        const { min, max, step } = attributes;
+        const middle = min + Math.round((max - min) / 2 / step) * step;
+        return Number(middle.toFixed(decimalsOf(step)));
+    }
+
+    /** Free range around a block (or a position) on one day. */
+    _freeRange(day, ignoreIndex) {
+        const blocks = this._plan.days[day];
+        const previous = ignoreIndex > 0 ? blocks[ignoreIndex - 1] : null;
+        const next = blocks[ignoreIndex + 1] || null;
+        return {
+            min: previous ? previous.end : 0,
+            max: next ? next.start : MINUTES_PER_DAY,
+        };
+    }
+
+    _blocksAsService(day) {
+        return this._plan.days[day].map((block) => {
+            const item = { from: formatTime(block.start), to: formatTime(block.end) };
+            if (this._scheduleType !== "bool") {
+                item.value = block.value;
+            }
+            return item;
+        });
+    }
+
+    async _save(data) {
+        this._error = "";
+        try {
+            await this._hass.callService(DOMAIN, "set_schedule", data, {
+                entity_id: this._config.entity,
+            });
+        } catch (err) {
+            this._error = await this._describeError(err);
+            // Fall back to what Home Assistant actually has.
+            this._loadPlanFromState();
+        }
+        this._render();
+    }
+
+    async _saveDays(days) {
+        const data = {};
+        for (const day of days) {
+            data[day] = this._blocksAsService(day);
+        }
+        await this._save(data);
+    }
+
+    /** Collect quick value changes (+/- taps) and save them together. */
+    _saveLater(callback) {
+        clearTimeout(this._pendingSave);
+        this._pendingSave = setTimeout(async () => {
+            await callback();
+            this._pendingSave = null;
+            // State updates that arrived meanwhile were skipped, apply now.
+            this._loadPlanFromState();
+            this._render();
+        }, VALUE_SAVE_DELAY_MS);
+    }
+
+    async _describeError(err) {
+        const fallback = `${translate(this._hass, "error_save")}: ${err?.message || err}`;
+        if (!err?.translation_key || !this._hass.localize) {
+            return fallback;
+        }
+        try {
+            if (this._hass.loadBackendTranslation) {
+                await this._hass.loadBackendTranslation("exceptions", DOMAIN);
+            }
+            const text = this._hass.localize(
+                `component.${DOMAIN}.exceptions.${err.translation_key}.message`,
+                err.translation_placeholders || {},
+            );
+            return text || fallback;
+        } catch (_ignored) {
+            return fallback;
+        }
+    }
+
+    // ----- Value display -----
+
+    _formatValue(value) {
+        const attributes = this._stateObj?.attributes || {};
+        if (value === null || value === undefined) {
+            return translate(this._hass, "unknown");
+        }
+        if (this._scheduleType === "bool") {
+            return translate(this._hass, value ? "on" : "off");
+        }
+        if (this._scheduleType === "number") {
+            const decimals = decimalsOf(attributes.step);
+            const language = languageOf(this._hass);
+            const text = Number(value).toLocaleString(language, {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals,
+            });
+            return attributes.unit_of_measurement ? `${text} ${attributes.unit_of_measurement}` : text;
+        }
+        return String(value);
+    }
+
+    _colorOf(value) {
+        const attributes = this._stateObj?.attributes || {};
+        if (this._scheduleType === "number") {
+            const range = attributes.max - attributes.min || 1;
+            const ratio = clamp((value - attributes.min) / range, 0, 1);
+            // Blue (low) to red (high).
+            const hue = Math.round(220 - 220 * ratio);
+            return `hsl(${hue}, 65%, 48%)`;
+        }
+        if (this._scheduleType === "select") {
+            const index = Math.max(0, (attributes.options || []).indexOf(value));
+            return OPTION_COLORS[index % OPTION_COLORS.length];
+        }
+        return "var(--state-active-color, var(--primary-color))";
+    }
+
+    // ----- Rendering -----
+
+    _render() {
+        if (!this._config) {
+            return;
+        }
+        const t = (key) => translate(this._hass, key);
+
+        if (this._hass && !this._stateObj) {
+            this.shadowRoot.innerHTML = `${STYLE}
+                <ha-card><div class="warning">${escapeHtml(t("error_entity"))}: ${escapeHtml(this._config.entity)}</div></ha-card>`;
+            return;
+        }
+        if (!this._plan) {
+            this.shadowRoot.innerHTML = `${STYLE}<ha-card></ha-card>`;
+            return;
+        }
+
+        const attributes = this._stateObj.attributes;
+        const title = this._config.title ?? attributes.friendly_name ?? "";
+        const nextEvent = attributes.next_event ? new Date(attributes.next_event) : null;
+        let nextText = t("never");
+        if (nextEvent) {
+            const weekday = t("days_short")[todayIndex(nextEvent)];
+            const time = formatTime(nextEvent.getHours() * 60 + nextEvent.getMinutes());
+            const nextValue = this._scheduleType === "bool"
+                ? !this._isOn()
+                : attributes.next_value;
+            nextText = `${t("next")}: ${weekday} ${time} → ${escapeHtml(this._formatValue(nextValue))}`;
+        }
+        const currentValue = this._scheduleType === "bool" ? this._isOn() : this._currentValue();
+
+        this.shadowRoot.innerHTML = `${STYLE}
+            <ha-card>
+                <div class="header">
+                    <div class="title">${escapeHtml(title)}</div>
+                    <div class="status">
+                        <span class="current">${t("now")}: ${escapeHtml(this._formatValue(currentValue))}</span>
+                        <span class="next">${nextText}</span>
+                    </div>
+                </div>
+                ${this._renderDefaultValue()}
+                <div class="week">
+                    <div class="row scale">
+                        <div class="label"></div>
+                        <div class="scale-track">
+                            ${[0, 6, 12, 18, 24].map((hour) => `<span style="left:${(hour / 24) * 100}%">${hour}</span>`).join("")}
+                        </div>
+                    </div>
+                    ${WEEKDAYS.map((day, index) => this._renderDay(day, index)).join("")}
+                </div>
+                ${this._error ? `<div class="error">${escapeHtml(this._error)}</div>` : ""}
+                ${this._renderEditor()}
+                ${this._selection ? "" : `<div class="hint">${escapeHtml(t("hint"))}</div>`}
+            </ha-card>`;
+
+        this._attachListeners();
+        this._updateNowLine();
+    }
+
+    _isOn() {
+        return this._stateObj.state === "on";
+    }
+
+    _currentValue() {
+        const state = this._stateObj.state;
+        if (state === "unknown" || state === "unavailable") {
+            return null;
+        }
+        return this._scheduleType === "number" ? Number(state) : state;
+    }
+
+    _renderDefaultValue() {
+        if (this._scheduleType === "bool") {
+            return "";
+        }
+        const t = (key) => translate(this._hass, key);
+        const value = this._plan.default_value;
+        const selected = this._selection?.isDefault ? "selected" : "";
+        const color = value === null ? "var(--disabled-color, #bdbdbd)" : this._colorOf(value);
+        return `
+            <button class="default-value ${selected}" data-action="select-default">
+                <span class="swatch" style="background:${color}"></span>
+                <span>${escapeHtml(t("default_value"))}: <b>${escapeHtml(this._formatValue(value))}</b></span>
+            </button>`;
+    }
+
+    _renderDay(day, dayIndex) {
+        const t = (key) => translate(this._hass, key);
+        const blocks = this._plan.days[day];
+        const isToday = dayIndex === todayIndex(new Date());
+        const hasSelection = this._selection && !this._selection.isDefault && this._selection.day === day;
+        const blocksHtml = blocks.map((block, index) => {
+            const selected = this._selection && !this._selection.isDefault
+                && this._selection.day === day && this._selection.index === index;
+            const left = (block.start / MINUTES_PER_DAY) * 100;
+            const width = ((block.end - block.start) / MINUTES_PER_DAY) * 100;
+            const label = this._scheduleType === "bool" ? "" : this._formatValue(block.value);
+            return `
+                <div class="block ${selected ? "selected" : ""}" data-day="${day}" data-index="${index}"
+                     style="left:${left}%;width:${width}%;background:${this._colorOf(block.value)}">
+                    <span class="block-label">${escapeHtml(label)}</span>
+                    ${selected ? `
+                        <div class="handle start" data-handle="start"></div>
+                        <div class="handle end" data-handle="end"></div>` : ""}
+                </div>`;
+        }).join("");
+
+        return `
+            <div class="row ${hasSelection ? "has-selection" : ""}">
+                <div class="label ${isToday ? "today" : ""}">${escapeHtml(t("days_short")[dayIndex])}</div>
+                <div class="track" data-day="${day}">
+                    ${blocksHtml}
+                    ${isToday ? '<div class="now-line"></div>' : ""}
+                    <div class="bubble" hidden></div>
+                </div>
+            </div>`;
+    }
+
+    _renderValueControl(value) {
+        const attributes = this._stateObj.attributes;
+        if (this._scheduleType === "number") {
+            return `
+                <div class="value-control">
+                    <button class="round" data-action="value-down" aria-label="-">−</button>
+                    <span class="value-display">${escapeHtml(this._formatValue(value))}</span>
+                    <button class="round" data-action="value-up" aria-label="+">+</button>
+                </div>`;
+        }
+        if (this._scheduleType === "select") {
+            return `
+                <div class="options">
+                    ${(attributes.options || []).map((option) => `
+                        <button class="option ${option === value ? "active" : ""}" data-action="value-option"
+                                data-option="${escapeHtml(option)}" style="--option-color:${this._colorOf(option)}">
+                            ${escapeHtml(option)}
+                        </button>`).join("")}
+                </div>`;
+        }
+        return "";
+    }
+
+    _renderEditor() {
+        if (!this._selection) {
+            return "";
+        }
+        const t = (key) => translate(this._hass, key);
+
+        if (this._selection.isDefault) {
+            return `
+                <div class="editor">
+                    <div class="editor-title">${escapeHtml(t("default_value"))}</div>
+                    ${this._renderValueControl(this._plan.default_value)}
+                    <div class="actions">
+                        <button data-action="clear-default">${escapeHtml(t("clear"))}</button>
+                        <button data-action="close">${escapeHtml(t("close"))}</button>
+                    </div>
+                </div>`;
+        }
+
+        const { day, index } = this._selection;
+        const block = this._plan.days[day][index];
+        const dayIndex = WEEKDAYS.indexOf(day);
+        const copyChips = WEEKDAYS.map((target, targetIndex) => {
+            if (target === day) {
+                return "";
+            }
+            const active = this._copyTargets.has(target) ? "active" : "";
+            return `<button class="chip ${active}" data-action="toggle-copy" data-day="${target}">${escapeHtml(t("days_short")[targetIndex])}</button>`;
+        }).join("");
+
+        return `
+            <div class="editor">
+                <div class="editor-title">${escapeHtml(t("days_long")[dayIndex])}</div>
+                <div class="times">
+                    <label>${escapeHtml(t("from"))}
+                        <input type="time" step="300" data-field="start" value="${formatTime(block.start)}">
+                    </label>
+                    <label>${escapeHtml(t("to"))}
+                        <input type="time" step="300" data-field="end" value="${formatTime(block.end % MINUTES_PER_DAY)}">
+                    </label>
+                </div>
+                ${this._renderValueControl(block.value)}
+                <div class="actions">
+                    <button class="danger" data-action="delete">${escapeHtml(t("delete"))}</button>
+                    <button data-action="toggle-copy-panel">${escapeHtml(t("copy_day"))}</button>
+                    <button data-action="close">${escapeHtml(t("close"))}</button>
+                </div>
+                ${this._showCopy ? `
+                    <div class="copy">
+                        <div class="chips">${copyChips}</div>
+                        <button data-action="apply-copy" ${this._copyTargets.size ? "" : "disabled"}>${escapeHtml(t("apply"))}</button>
+                    </div>` : ""}
+            </div>`;
+    }
+
+    _updateNowLine() {
+        const line = this.shadowRoot?.querySelector(".now-line");
+        if (!line) {
+            return;
+        }
+        const now = new Date();
+        const minutes = now.getHours() * 60 + now.getMinutes();
+        line.style.left = `${(minutes / MINUTES_PER_DAY) * 100}%`;
+    }
+
+    // ----- Interaction -----
+
+    _attachListeners() {
+        const root = this.shadowRoot;
+        root.querySelectorAll(".track").forEach((track) => {
+            track.addEventListener("pointerdown", (event) => this._onPointerDown(event, track));
+            track.addEventListener("pointermove", (event) => this._onPointerMove(event));
+            track.addEventListener("pointerup", (event) => this._onPointerUp(event));
+            track.addEventListener("pointercancel", () => this._cancelGesture());
+        });
+        root.querySelectorAll("[data-action]").forEach((element) => {
+            element.addEventListener("click", (event) => this._onAction(event, element));
+        });
+        root.querySelectorAll("input[data-field]").forEach((input) => {
+            input.addEventListener("change", () => this._onTimeInput(input));
+        });
+    }
+
+    _minuteAt(event, rect) {
+        return ((event.clientX - rect.left) / rect.width) * MINUTES_PER_DAY;
+    }
+
+    _onPointerDown(event, track) {
+        if (event.button !== undefined && event.button !== 0) {
+            return;
+        }
+        const day = track.dataset.day;
+        const blockElement = event.target.closest(".block");
+        const handle = event.target.closest(".handle");
+        const rect = track.getBoundingClientRect();
+
+        this._gesture = {
+            day,
+            track,
+            rect,
+            startX: event.clientX,
+            moved: false,
+            pointerId: event.pointerId,
+            mode: "create",
+        };
+
+        if (blockElement) {
+            const index = Number(blockElement.dataset.index);
+            const block = this._plan.days[day][index];
+            Object.assign(this._gesture, {
+                mode: handle ? handle.dataset.handle : "move",
+                index,
+                element: blockElement,
+                original: { ...block },
+                range: this._freeRange(day, index),
+            });
+            // Blocks are dragged horizontally, the page must not scroll then.
+            track.setPointerCapture(event.pointerId);
+            event.preventDefault();
+        }
+    }
+
+    _onPointerMove(event) {
+        const gesture = this._gesture;
+        if (!gesture || event.pointerId !== gesture.pointerId) {
+            return;
+        }
+        if (Math.abs(event.clientX - gesture.startX) > TAP_TOLERANCE_PX) {
+            gesture.moved = true;
+        }
+        if (!gesture.moved || gesture.mode === "create") {
+            return;
+        }
+
+        const step = this._step;
+        const delta = snap(((event.clientX - gesture.startX) / gesture.rect.width) * MINUTES_PER_DAY, step);
+        const { original, range } = gesture;
+        let start = original.start;
+        let end = original.end;
+
+        if (gesture.mode === "move") {
+            const length = original.end - original.start;
+            start = clamp(original.start + delta, range.min, range.max - length);
+            end = start + length;
+        } else if (gesture.mode === "start") {
+            start = clamp(original.start + delta, range.min, original.end - step);
+        } else {
+            end = clamp(original.end + delta, original.start + step, range.max);
+        }
+
+        gesture.result = { start, end };
+        gesture.element.style.left = `${(start / MINUTES_PER_DAY) * 100}%`;
+        gesture.element.style.width = `${((end - start) / MINUTES_PER_DAY) * 100}%`;
+        this._showBubble(gesture, `${formatTime(start)} – ${formatTime(end)}`);
+    }
+
+    _showBubble(gesture, text) {
+        const bubble = gesture.track.querySelector(".bubble");
+        bubble.hidden = false;
+        bubble.textContent = text;
+        bubble.style.left = gesture.element.style.left;
+    }
+
+    async _onPointerUp(event) {
+        const gesture = this._gesture;
+        if (!gesture || event.pointerId !== gesture.pointerId) {
+            return;
+        }
+        this._gesture = null;
+
+        if (gesture.mode === "create") {
+            if (!gesture.moved) {
+                this._createBlockAt(gesture.day, this._minuteAt(event, gesture.rect));
+            }
+            return;
+        }
+
+        if (!gesture.moved || !gesture.result) {
+            // A tap on a block selects it for editing.
+            this._select({ day: gesture.day, index: gesture.index });
+            return;
+        }
+
+        const block = this._plan.days[gesture.day][gesture.index];
+        block.start = gesture.result.start;
+        block.end = gesture.result.end;
+        this._selection = { day: gesture.day, index: gesture.index };
+        this._render();
+        await this._saveDays([gesture.day]);
+    }
+
+    _cancelGesture() {
+        // The browser took over (e.g. vertical scrolling). Undo any preview.
+        if (this._gesture) {
+            this._gesture = null;
+            this._render();
+        }
+    }
+
+    async _createBlockAt(day, minute) {
+        const step = this._step;
+        const blocks = this._plan.days[day];
+        const start = clamp(Math.floor(minute / step) * step, 0, MINUTES_PER_DAY - step);
+        const next = blocks.find((block) => block.start >= start + 1);
+        const limit = next ? next.start : MINUTES_PER_DAY;
+        const end = Math.min(start + NEW_BLOCK_MINUTES, limit);
+        const insideOther = blocks.some((block) => start < block.end && block.start < start + step);
+        if (end - start < step || insideOther) {
+            return;
+        }
+
+        blocks.push({ start, end, value: this._newBlockValue() });
+        blocks.sort((first, second) => first.start - second.start);
+        this._selection = { day, index: blocks.findIndex((block) => block.start === start) };
+        this._showCopy = false;
+        this._render();
+        await this._saveDays([day]);
+    }
+
+    _select(selection) {
+        this._selection = selection;
+        this._showCopy = false;
+        this._copyTargets = new Set();
+        this._error = "";
+        this._render();
+    }
+
+    _selectedValue() {
+        if (this._selection.isDefault) {
+            return this._plan.default_value;
+        }
+        return this._plan.days[this._selection.day][this._selection.index].value;
+    }
+
+    _setSelectedValue(value) {
+        this._lastValue = value;
+        if (this._selection.isDefault) {
+            this._plan.default_value = value;
+            this._render();
+            this._saveLater(() => this._save({ default_value: value }));
+            return;
+        }
+        const { day } = this._selection;
+        this._plan.days[day][this._selection.index].value = value;
+        this._render();
+        this._saveLater(() => this._saveDays([day]));
+    }
+
+    _stepValue(direction) {
+        const { min, max, step } = this._stateObj.attributes;
+        const current = this._selectedValue();
+        const base = current === null || current === undefined ? this._newBlockValue() : current;
+        const next = clamp(base + direction * step, min, max);
+        this._setSelectedValue(Number(next.toFixed(decimalsOf(step))));
+    }
+
+    async _onAction(event, element) {
+        event.stopPropagation();
+        const action = element.dataset.action;
+        switch (action) {
+            case "select-default":
+                this._select({ isDefault: true });
+                break;
+            case "close":
+                this._select(null);
+                break;
+            case "value-up":
+                this._stepValue(1);
+                break;
+            case "value-down":
+                this._stepValue(-1);
+                break;
+            case "value-option":
+                this._setSelectedValue(element.dataset.option);
+                break;
+            case "clear-default":
+                this._plan.default_value = null;
+                this._render();
+                await this._save({ default_value: null });
+                break;
+            case "delete": {
+                const { day, index } = this._selection;
+                this._plan.days[day].splice(index, 1);
+                this._selection = null;
+                this._render();
+                await this._saveDays([day]);
+                break;
+            }
+            case "toggle-copy-panel":
+                this._showCopy = !this._showCopy;
+                this._render();
+                break;
+            case "toggle-copy": {
+                const target = element.dataset.day;
+                if (this._copyTargets.has(target)) {
+                    this._copyTargets.delete(target);
+                } else {
+                    this._copyTargets.add(target);
+                }
+                this._render();
+                break;
+            }
+            case "apply-copy": {
+                const source = this._plan.days[this._selection.day];
+                const targets = [...this._copyTargets];
+                for (const target of targets) {
+                    this._plan.days[target] = source.map((block) => ({ ...block }));
+                }
+                this._showCopy = false;
+                this._copyTargets = new Set();
+                this._render();
+                await this._saveDays(targets);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    async _onTimeInput(input) {
+        if (!this._selection || this._selection.isDefault || !input.value) {
+            return;
+        }
+        const t = (key) => translate(this._hass, key);
+        const { day, index } = this._selection;
+        const block = this._plan.days[day][index];
+        let start = block.start;
+        let end = block.end;
+
+        if (input.dataset.field === "start") {
+            start = parseTime(input.value);
+        } else {
+            end = parseTime(input.value);
+            // A time input cannot show 24:00, so 00:00 as end means midnight.
+            if (end === 0) {
+                end = MINUTES_PER_DAY;
+            }
+        }
+
+        const range = this._freeRange(day, index);
+        if (start >= end) {
+            this._error = t("error_order");
+        } else if (start < range.min || end > range.max) {
+            this._error = t("error_overlap");
+        } else {
+            this._error = "";
+            block.start = start;
+            block.end = end;
+            this._render();
+            await this._saveDays([day]);
+            return;
+        }
+        this._render();
+    }
+}
+
+// --------------------------------------------------------------------------
+// Visual editor for the card configuration
+// --------------------------------------------------------------------------
+
+class WeekPlannerCardEditor extends HTMLElement {
+    setConfig(config) {
+        this._config = { ...config };
+        this._render();
+    }
+
+    set hass(hass) {
+        this._hass = hass;
+        this._render();
+    }
+
+    _render() {
+        if (!this._hass || !this._config) {
+            return;
+        }
+        if (!this._form) {
+            this._form = document.createElement("ha-form");
+            this._form.computeLabel = (schema) => translate(this._hass, `editor_${schema.name === "step_minutes" ? "step" : schema.name}`);
+            this._form.addEventListener("value-changed", (event) => {
+                this._config = event.detail.value;
+                this.dispatchEvent(new CustomEvent("config-changed", {
+                    detail: { config: this._config },
+                    bubbles: true,
+                    composed: true,
+                }));
+            });
+            this.appendChild(this._form);
+        }
+        this._form.hass = this._hass;
+        this._form.data = this._config;
+        this._form.schema = [
+            { name: "entity", required: true, selector: { entity: { filter: { integration: DOMAIN } } } },
+            { name: "title", selector: { text: {} } },
+            { name: "step_minutes", selector: { number: { min: 5, max: 60, step: 5, mode: "box" } } },
+        ];
+    }
+}
+
+// --------------------------------------------------------------------------
+// Styles
+// --------------------------------------------------------------------------
+
+const STYLE = `
+<style>
+    :host {
+        --wp-track-height: 34px;
+        --wp-radius: 6px;
+    }
+    ha-card {
+        padding: 12px 16px 16px;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    .header {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-bottom: 8px;
+    }
+    .title {
+        font-size: 1.2em;
+        font-weight: 500;
+    }
+    .status {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 12px;
+        font-size: 0.85em;
+        color: var(--secondary-text-color);
+    }
+    .current {
+        color: var(--primary-text-color);
+        font-weight: 500;
+    }
+    .default-value {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        margin-bottom: 8px;
+        padding: 8px 10px;
+        border: 1px solid var(--divider-color);
+        border-radius: var(--wp-radius);
+        background: none;
+        color: var(--primary-text-color);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+    .default-value.selected {
+        border-color: var(--primary-color);
+    }
+    .swatch {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        flex: none;
+    }
+    .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 6px 0;
+    }
+    .label {
+        width: 2.4em;
+        flex: none;
+        font-size: 0.9em;
+        color: var(--secondary-text-color);
+    }
+    .label.today {
+        color: var(--primary-color);
+        font-weight: 600;
+    }
+    .scale {
+        margin: 0;
+    }
+    .scale-track {
+        position: relative;
+        flex: 1;
+        height: 1.2em;
+        font-size: 0.75em;
+        color: var(--secondary-text-color);
+    }
+    .scale-track span {
+        position: absolute;
+        transform: translateX(-50%);
+    }
+    .scale-track span:first-child {
+        transform: none;
+    }
+    .scale-track span:last-child {
+        transform: translateX(-100%);
+    }
+    .track {
+        position: relative;
+        flex: 1;
+        height: var(--wp-track-height);
+        border-radius: var(--wp-radius);
+        background-color: var(--secondary-background-color);
+        /* Thin lines every 3 hours. */
+        background-image: repeating-linear-gradient(
+            to right,
+            transparent 0,
+            transparent calc(12.5% - 1px),
+            var(--divider-color) calc(12.5% - 1px),
+            var(--divider-color) 12.5%
+        );
+        /* Vertical scrolling stays possible on empty parts of the bar. */
+        touch-action: pan-y;
+        cursor: copy;
+    }
+    .block {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        min-width: 3px;
+        border-radius: var(--wp-radius);
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: visible;
+        touch-action: none;
+        cursor: grab;
+    }
+    .block.selected {
+        outline: 3px solid var(--primary-text-color);
+        outline-offset: 1px;
+        z-index: 2;
+    }
+    .block-label {
+        color: #fff;
+        font-size: 0.75em;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: clip;
+        padding: 0 2px;
+        pointer-events: none;
+        text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+    }
+    /* Large round grips below the edges of the selected block, so they
+       never cover the block itself (short blocks stay movable). */
+    .row.has-selection {
+        margin-bottom: 30px;
+    }
+    .handle {
+        position: absolute;
+        top: calc(100% + 2px);
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--card-background-color, #fff);
+        border: 3px solid var(--primary-text-color);
+        box-sizing: border-box;
+        cursor: ew-resize;
+        touch-action: none;
+        z-index: 3;
+    }
+    .handle.start {
+        left: -13px;
+    }
+    .handle.end {
+        right: -13px;
+    }
+    .now-line {
+        position: absolute;
+        top: -3px;
+        bottom: -3px;
+        width: 2px;
+        margin-left: -1px;
+        background: var(--error-color, #db4437);
+        pointer-events: none;
+        z-index: 4;
+    }
+    .bubble {
+        position: absolute;
+        bottom: calc(100% + 6px);
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: var(--primary-text-color);
+        color: var(--card-background-color, #fff);
+        font-size: 0.8em;
+        white-space: nowrap;
+        pointer-events: none;
+        z-index: 5;
+    }
+    .editor {
+        margin-top: 12px;
+        padding: 12px;
+        border-radius: var(--wp-radius);
+        background: var(--secondary-background-color);
+    }
+    .editor-title {
+        font-weight: 500;
+        margin-bottom: 8px;
+    }
+    .times {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+    }
+    .times label {
+        display: flex;
+        flex-direction: column;
+        font-size: 0.85em;
+        color: var(--secondary-text-color);
+    }
+    input[type="time"] {
+        font: inherit;
+        font-size: 1.1em;
+        padding: 6px 8px;
+        border: 1px solid var(--divider-color);
+        border-radius: var(--wp-radius);
+        background: var(--card-background-color);
+        color: var(--primary-text-color);
+    }
+    .value-control {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 10px;
+    }
+    .value-display {
+        min-width: 5em;
+        text-align: center;
+        font-size: 1.3em;
+        font-weight: 500;
+    }
+    button {
+        font: inherit;
+        padding: 8px 12px;
+        min-height: 40px;
+        border: 1px solid var(--divider-color);
+        border-radius: var(--wp-radius);
+        background: var(--card-background-color);
+        color: var(--primary-text-color);
+        cursor: pointer;
+    }
+    button:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+    button.round {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border-radius: 50%;
+        font-size: 1.4em;
+    }
+    button.danger {
+        color: var(--error-color, #db4437);
+    }
+    .options,
+    .chips,
+    .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 10px;
+    }
+    .actions {
+        margin-bottom: 0;
+    }
+    button.option.active {
+        background: var(--option-color);
+        border-color: var(--option-color);
+        color: #fff;
+    }
+    button.chip.active {
+        background: var(--primary-color);
+        border-color: var(--primary-color);
+        color: var(--text-primary-color, #fff);
+    }
+    .copy {
+        margin-top: 10px;
+    }
+    .hint {
+        margin-top: 10px;
+        font-size: 0.8em;
+        color: var(--secondary-text-color);
+    }
+    .error,
+    .warning {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: var(--wp-radius);
+        background: var(--error-color, #db4437);
+        color: #fff;
+    }
+</style>`;
+
+// --------------------------------------------------------------------------
+// Registration
+// --------------------------------------------------------------------------
+
+if (!customElements.get(CARD_TAG)) {
+    customElements.define(CARD_TAG, WeekPlannerCard);
+}
+if (!customElements.get(EDITOR_TAG)) {
+    customElements.define(EDITOR_TAG, WeekPlannerCardEditor);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === CARD_TAG)) {
+    window.customCards.push({
+        type: CARD_TAG,
+        name: "Week Planner",
+        description: "Edit a Week Planner schedule with draggable bars per weekday.",
+        preview: false,
+        documentationURL: "https://github.com/Manasat1997/ha-week-planner",
+    });
+}

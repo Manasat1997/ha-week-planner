@@ -1,0 +1,24 @@
+set_schedule:
+    target:
+        entity:
+            integration: week_planner
+    fields:
+        default_value:
+            example: 18
+            selector:
+                text:
+        monday: &day_field
+            example: '[{"from": "06:00", "to": "08:30", "value": 21}]'
+            selector:
+                object:
+        tuesday: *day_field
+        wednesday: *day_field
+        thursday: *day_field
+        friday: *day_field
+        saturday: *day_field
+        sunday: *day_field
+
+get_schedule:
+    target:
+        entity:
+            integration: week_planner
