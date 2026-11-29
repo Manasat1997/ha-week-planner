@@ -25,7 +25,8 @@ the admin and lets everybody else change only the times and values.
 ## Features
 
 - Three plan types:
-  - **On/off**: a `binary_sensor`, `on` inside a time block, `off` outside.
+  - **On/off**: a `binary_sensor`. Outside of the blocks it is `off`, or `on`
+    if you set the default value to on. Each block switches on or off.
   - **Number**: a `sensor` with unit, minimum, maximum and step. Each block has
     its own value, a default value applies outside of the blocks.
   - **Selection**: a `sensor` with fixed options, one option per block plus a
@@ -81,8 +82,8 @@ step_minutes: 15       # optional, grid when dragging
 - Drag a block to move it. Tap it to select it: round grips appear below its
   edges for changing start and end, and a panel opens with exact times, the
   value, *Delete* and *Copy this day to …*.
-- Number and selection plans show their default value above the bars, tap it
-  to change it.
+- The value outside of the blocks is shown above the bars, tap it to change it.
+- Number values can be typed (comma or dot) or changed with − and +.
 - Every change is saved immediately.
 
 ## Actions
@@ -109,7 +110,8 @@ data:
     tuesday: []
 ```
 
-On/off plans have no `value` and no `default_value`.
+On/off plans use `on`/`off` (or `true`/`false`) as values. A block without
+`value` is `on`, and without `default_value` the plan is `off` between blocks.
 
 ### `week_planner.get_schedule`
 

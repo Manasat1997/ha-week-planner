@@ -243,7 +243,8 @@ class WeekPlannerCard extends HTMLElement {
             days[day] = (schedule[day] || []).map((block) => ({
                 start: parseTime(block.from),
                 end: parseTime(block.to),
-                value: this._scheduleType === "bool" ? true : block.value,
+                // On/off blocks without a value are "on" (plans from v0.1).
+                value: this._scheduleType === "bool" ? (block.value ?? true) : block.value,
             }));
         }
         this._plan = { default_value: schedule.default_value ?? null, days };
@@ -261,7 +262,8 @@ class WeekPlannerCard extends HTMLElement {
     _newBlockValue() {
         const attributes = this._stateObj.attributes;
         if (this._scheduleType === "bool") {
-            return true;
+            // A new block makes sense as the opposite of the default.
+            return !(this._plan.default_value ?? false);
         }
         if (this._lastValue !== undefined && this._lastValue !== null) {
             return this._lastValue;
@@ -286,13 +288,11 @@ class WeekPlannerCard extends HTMLElement {
     }
 
     _blocksAsService(day) {
-        return this._plan.days[day].map((block) => {
-            const item = { from: formatTime(block.start), to: formatTime(block.end) };
-            if (this._scheduleType !== "bool") {
-                item.value = block.value;
-            }
-            return item;
-        });
+        return this._plan.days[day].map((block) => ({
+            from: formatTime(block.start),
+            to: formatTime(block.end),
+            value: block.value,
+        }));
     }
 
     async _save(data) {
@@ -383,7 +383,9 @@ class WeekPlannerCard extends HTMLElement {
             const index = Math.max(0, (attributes.options || []).indexOf(value));
             return OPTION_COLORS[index % OPTION_COLORS.length];
         }
-        return "var(--state-active-color, var(--primary-color))";
+        return value
+            ? "var(--state-active-color, var(--primary-color))"
+            : "var(--state-inactive-color, #78909c)";
     }
 
     // ----- Rendering -----
@@ -459,11 +461,11 @@ class WeekPlannerCard extends HTMLElement {
     }
 
     _renderDefaultValue() {
-        if (this._scheduleType === "bool") {
-            return "";
-        }
         const t = (key) => translate(this._hass, key);
-        const value = this._plan.default_value;
+        // On/off plans are "off" outside of blocks unless a default is set.
+        const value = this._scheduleType === "bool"
+            ? (this._plan.default_value ?? false)
+            : this._plan.default_value;
         const selected = this._selection?.isDefault ? "selected" : "";
         const color = value === null ? "var(--disabled-color, #bdbdbd)" : this._colorOf(value);
         return `
@@ -477,13 +479,21 @@ class WeekPlannerCard extends HTMLElement {
         const t = (key) => translate(this._hass, key);
         const blocks = this._plan.days[day];
         const isToday = dayIndex === todayIndex(new Date());
+        // Free parts of the bar get a light tint of the default value, so a
+        // plan that is "on" by default does not look "off" between blocks.
+        const defaultValue = this._scheduleType === "bool"
+            ? (this._plan.default_value ?? false)
+            : this._plan.default_value;
+        const gapStyle = defaultValue === null || defaultValue === false
+            ? ""
+            : `background-color: color-mix(in srgb, ${this._colorOf(defaultValue)} 30%, var(--secondary-background-color));`;
         const hasSelection = this._selection && !this._selection.isDefault && this._selection.day === day;
         const blocksHtml = blocks.map((block, index) => {
             const selected = this._selection && !this._selection.isDefault
                 && this._selection.day === day && this._selection.index === index;
             const left = (block.start / MINUTES_PER_DAY) * 100;
             const width = ((block.end - block.start) / MINUTES_PER_DAY) * 100;
-            const label = this._scheduleType === "bool" ? "" : this._formatValue(block.value);
+            const label = this._formatValue(block.value);
             return `
                 <div class="block ${selected ? "selected" : ""}" data-day="${day}" data-index="${index}"
                      style="left:${left}%;width:${width}%;background:${this._colorOf(block.value)}">
@@ -497,7 +507,7 @@ class WeekPlannerCard extends HTMLElement {
         return `
             <div class="row ${hasSelection ? "has-selection" : ""}">
                 <div class="label ${isToday ? "today" : ""}">${escapeHtml(t("days_short")[dayIndex])}</div>
-                <div class="track" data-day="${day}">
+                <div class="track" data-day="${day}" style="${gapStyle}">
                     ${blocksHtml}
                     ${isToday ? '<div class="now-line"></div>' : ""}
                     <div class="bubble" hidden></div>
@@ -508,11 +518,36 @@ class WeekPlannerCard extends HTMLElement {
     _renderValueControl(value) {
         const attributes = this._stateObj.attributes;
         if (this._scheduleType === "number") {
+            // The value can be typed (comma or dot) or changed with +/-.
+            const decimals = decimalsOf(attributes.step);
+            const text = value === null || value === undefined
+                ? ""
+                : Number(value).toLocaleString(languageOf(this._hass), {
+                    minimumFractionDigits: decimals,
+                    maximumFractionDigits: decimals,
+                    useGrouping: false,
+                });
             return `
                 <div class="value-control">
                     <button class="round" data-action="value-down" aria-label="-">−</button>
-                    <span class="value-display">${escapeHtml(this._formatValue(value))}</span>
+                    <label class="value-input">
+                        <input type="text" inputmode="decimal" data-field="value"
+                               value="${escapeHtml(text)}" aria-label="${escapeHtml(translate(this._hass, "value"))}">
+                        <span>${escapeHtml(attributes.unit_of_measurement || "")}</span>
+                    </label>
                     <button class="round" data-action="value-up" aria-label="+">+</button>
+                </div>
+                <div class="range">${escapeHtml(this._formatValue(attributes.min))} – ${escapeHtml(this._formatValue(attributes.max))}</div>`;
+        }
+        if (this._scheduleType === "bool") {
+            const current = value ?? false;
+            return `
+                <div class="options">
+                    ${[true, false].map((option) => `
+                        <button class="option ${option === current ? "active" : ""}" data-action="value-bool"
+                                data-option="${option ? "on" : "off"}" style="--option-color:${this._colorOf(option)}">
+                            ${escapeHtml(this._formatValue(option))}
+                        </button>`).join("")}
                 </div>`;
         }
         if (this._scheduleType === "select") {
@@ -605,8 +640,16 @@ class WeekPlannerCard extends HTMLElement {
         root.querySelectorAll("[data-action]").forEach((element) => {
             element.addEventListener("click", (event) => this._onAction(event, element));
         });
-        root.querySelectorAll("input[data-field]").forEach((input) => {
+        root.querySelectorAll('input[data-field="start"], input[data-field="end"]').forEach((input) => {
             input.addEventListener("change", () => this._onTimeInput(input));
+        });
+        root.querySelectorAll('input[data-field="value"]').forEach((input) => {
+            input.addEventListener("change", () => this._onValueInput(input));
+            input.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") {
+                    input.blur();
+                }
+            });
         });
     }
 
@@ -802,6 +845,9 @@ class WeekPlannerCard extends HTMLElement {
             case "value-option":
                 this._setSelectedValue(element.dataset.option);
                 break;
+            case "value-bool":
+                this._setSelectedValue(element.dataset.option === "on");
+                break;
             case "clear-default":
                 this._plan.default_value = null;
                 this._render();
@@ -844,6 +890,23 @@ class WeekPlannerCard extends HTMLElement {
             default:
                 break;
         }
+    }
+
+    /** Typed number: accept comma or dot, snap to the step, keep in range. */
+    _onValueInput(input) {
+        if (!this._selection) {
+            return;
+        }
+        const { min, max, step } = this._stateObj.attributes;
+        const number = Number(String(input.value).trim().replace(",", "."));
+        if (input.value.trim() === "" || !Number.isFinite(number)) {
+            // Not a number: show the stored value again.
+            this._render();
+            return;
+        }
+        const snapped = min + Math.round((number - min) / step) * step;
+        const value = clamp(snapped, min, max);
+        this._setSelectedValue(Number(value.toFixed(decimalsOf(step))));
     }
 
     async _onTimeInput(input) {
@@ -1152,11 +1215,27 @@ const STYLE = `
         gap: 16px;
         margin-bottom: 10px;
     }
-    .value-display {
-        min-width: 5em;
-        text-align: center;
+    .value-input {
+        display: flex;
+        align-items: baseline;
+        gap: 4px;
         font-size: 1.3em;
         font-weight: 500;
+    }
+    .value-input input {
+        width: 4.5em;
+        font: inherit;
+        text-align: center;
+        padding: 4px 6px;
+        border: 1px solid var(--divider-color);
+        border-radius: var(--wp-radius);
+        background: var(--card-background-color);
+        color: var(--primary-text-color);
+    }
+    .range {
+        margin: -6px 0 10px;
+        font-size: 0.8em;
+        color: var(--secondary-text-color);
     }
     button {
         font: inherit;

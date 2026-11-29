@@ -79,9 +79,19 @@ class TestValidation:
             parse_schedule({"monday": [{"from": "06:00", "to": "08:00"}]}, NUMBER_SPEC)
         assert err.value.translation_key == "missing_value"
 
-    def test_bool_has_no_default(self) -> None:
+    def test_bool_default_on_with_off_block(self) -> None:
+        """An on/off plan can be 'on' by default and switch off in a block."""
+        raw = {"default_value": "on", "monday": [{"from": "22:00", "to": "24:00", "value": "off"}]}
+        schedule = parse_schedule(raw, BOOL_SPEC)
+        assert current_value(schedule, BOOL_SPEC, local(*MONDAY, 12)) is True
+        assert current_value(schedule, BOOL_SPEC, local(*MONDAY, 23)) is False
+        assert next_change(schedule, BOOL_SPEC, local(*MONDAY, 12)) == (local(*MONDAY, 22), False)
+
+    def test_bool_block_without_value_is_on(self) -> None:
+        schedule = parse_schedule({"monday": [{"from": "06:00", "to": "08:00"}]}, BOOL_SPEC)
+        assert schedule.days["monday"][0].value is True
         with pytest.raises(ScheduleError):
-            parse_schedule({"default_value": True}, BOOL_SPEC)
+            BOOL_SPEC.validate("maybe")
 
     def test_missing_days_are_kept(self) -> None:
         first = parse_schedule({"monday": [{"from": "06:00", "to": "08:00"}]}, BOOL_SPEC)

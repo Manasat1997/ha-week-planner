@@ -70,35 +70,35 @@
             "fields": {
                 "default_value": {
                     "name": "Grundwert",
-                    "description": "Wert außerhalb aller Zeitabschnitte (nicht bei Ein/Aus-Plänen). Leer löscht ihn."
+                    "description": "Wert außerhalb aller Zeitabschnitte. Ein/Aus-Pläne: on oder off (leer = aus). Leer löscht ihn."
                 },
                 "monday": {
                     "name": "Montag",
-                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
                 },
                 "tuesday": {
                     "name": "Dienstag",
-                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
                 },
                 "wednesday": {
                     "name": "Mittwoch",
-                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
                 },
                 "thursday": {
                     "name": "Donnerstag",
-                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
                 },
                 "friday": {
                     "name": "Freitag",
-                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
                 },
                 "saturday": {
                     "name": "Samstag",
-                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
                 },
                 "sunday": {
                     "name": "Sonntag",
-                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
                 }
             }
         },
@@ -127,7 +127,7 @@
             "message": "Der Abschnitt ab {start} braucht einen Wert."
         },
         "invalid_bool_value": {
-            "message": "Ein/Aus-Pläne haben keine Werte (erhalten: „{value}“)."
+            "message": "Ein/Aus-Pläne kennen nur on oder off (erhalten: „{value}“)."
         },
         "invalid_number": {
             "message": "„{value}“ ist keine Zahl."
@@ -140,9 +140,6 @@
         },
         "invalid_option": {
             "message": "„{value}“ ist keine der Optionen: {options}."
-        },
-        "default_not_supported": {
-            "message": "Ein/Aus-Pläne haben keinen Grundwert."
         }
     }
 }
