@@ -4,14 +4,18 @@ name: Release
 # manifest.json changes on main. The Marketplace (HACS) then shows that
 # version number and offers it as an update.
 #
-# To release: raise "version" in custom_components/week_planner/manifest.json
-# in a pull request and merge it.
+# To release: raise "version" in custom_components/week_planner/manifest.json,
+# add a section "## [x.y.z]" with the changes to CHANGELOG.md, and merge both
+# in one pull request. That section becomes the release text.
+#
+# Changing CHANGELOG.md later also updates the text of an existing release.
 
 on:
     push:
         branches: [main]
         paths:
             - custom_components/week_planner/manifest.json
+            - CHANGELOG.md
             - .github/workflows/release.yml
     workflow_dispatch:
 
@@ -29,13 +33,38 @@ jobs:
               id: version
               run: echo "tag=v$(jq -r .version custom_components/week_planner/manifest.json)" >> "$GITHUB_OUTPUT"
 
-            - name: Create the release if it does not exist yet
+            - name: Take the release text from CHANGELOG.md
+              env:
+                  TAG: ${{ steps.version.outputs.tag }}
+              run: |
+                  # Everything between "## [x.y.z]" and the next "## " heading.
+                  version="${TAG#v}"
+                  awk -v heading="## [$version]" '
+                      index($0, heading) == 1 { found = 1; next }
+                      found && /^## / { exit }
+                      found { print }
+                  ' CHANGELOG.md > release-notes.md
+                  if [ ! -s release-notes.md ]; then
+                      echo "::warning::CHANGELOG.md has no section for $version, using generated notes."
+                  fi
+
+            - name: Create or update the release
               env:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ steps.version.outputs.tag }}
               run: |
-                  if gh release view "$TAG" > /dev/null 2>&1; then
-                      echo "Release $TAG already exists, nothing to do."
+                  if [ -s release-notes.md ]; then
+                      notes=(--notes-file release-notes.md)
                   else
-                      gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+                      notes=(--generate-notes)
+                  fi
+                  if gh release view "$TAG" > /dev/null 2>&1; then
+                      # Only the text can change, the tag stays where it is.
+                      if [ -s release-notes.md ]; then
+                          gh release edit "$TAG" --notes-file release-notes.md
+                      else
+                          echo "Release $TAG already exists, nothing to do."
+                      fi
+                  else
+                      gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" "${notes[@]}"
                   fi

@@ -148,9 +148,12 @@ stays an admin task.
 
 ## Releases
 
-Raise `version` in `custom_components/week_planner/manifest.json` and merge it
-into `main`. A workflow then creates the matching GitHub release (`v0.1.0`, …),
-which the Marketplace shows as the installed and available version.
+Raise `version` in `custom_components/week_planner/manifest.json`, describe
+the changes in a new section of [CHANGELOG.md](CHANGELOG.md) and merge both into
+`main`. A workflow then creates the matching GitHub release (`v0.1.0`, …) with
+that section as its text, which the Marketplace shows as "What's changed".
+A check on every pull request fails if the changelog has no section for the
+manifest version.
 
 ## Development
 
