@@ -52,7 +52,8 @@ const TRANSLATIONS = {
         value: "Value",
         delete: "Delete",
         close: "Close",
-        clear: "Clear",
+        clear: "No default value",
+        default_help: "Applies whenever no block is active. Without a default value the state is unknown there.",
         copy_day: "Copy this day to …",
         apply: "Apply",
         hint: "Tap a free spot to add a block. Drag blocks to move them, tap one to edit it.",
@@ -80,7 +81,8 @@ const TRANSLATIONS = {
         value: "Wert",
         delete: "Löschen",
         close: "Schließen",
-        clear: "Leeren",
+        clear: "Kein Standardwert",
+        default_help: "Gilt immer dann, wenn kein Abschnitt aktiv ist. Ohne Standardwert ist der Zustand dort unbekannt.",
         copy_day: "Diesen Tag kopieren nach …",
         apply: "Übernehmen",
         hint: "Auf eine freie Stelle tippen fügt einen Abschnitt hinzu. Abschnitte zum Verschieben ziehen, zum Bearbeiten antippen.",
@@ -259,9 +261,25 @@ class WeekPlannerCard extends HTMLElement {
             this._stateObj = stateObj;
             if (!this._gesture && !this._pendingSave) {
                 this._loadPlanFromState();
-                this._render();
+                this._renderIfChanged(languageChanged);
             }
         }
+    }
+
+    /**
+     * Home Assistant sends a new state object for every save, also when it
+     * only confirms what the card already shows. Rendering again then would
+     * only make the card flicker.
+     */
+    _renderIfChanged(force = false) {
+        if (!force && this._fingerprint() === this._lastFingerprint) {
+            return;
+        }
+        this._render();
+    }
+
+    _fingerprint() {
+        return JSON.stringify([this._stateObj?.state, this._stateObj?.attributes, this._plan]);
     }
 
     getCardSize() {
@@ -355,6 +373,12 @@ class WeekPlannerCard extends HTMLElement {
         }));
     }
 
+    /** Drop a value change that is still waiting to be saved. */
+    _cancelPendingSave() {
+        clearTimeout(this._pendingSave);
+        this._pendingSave = null;
+    }
+
     async _save(data) {
         this._error = "";
         try {
@@ -365,8 +389,8 @@ class WeekPlannerCard extends HTMLElement {
             this._error = await this._describeError(err);
             // Fall back to what Home Assistant actually has.
             this._loadPlanFromState();
+            this._render();
         }
-        this._render();
     }
 
     async _saveDays(days) {
@@ -385,7 +409,7 @@ class WeekPlannerCard extends HTMLElement {
             this._pendingSave = null;
             // State updates that arrived meanwhile were skipped, apply now.
             this._loadPlanFromState();
-            this._render();
+            this._renderIfChanged();
         }, VALUE_SAVE_DELAY_MS);
     }
 
@@ -465,14 +489,14 @@ class WeekPlannerCard extends HTMLElement {
             return;
         }
         const t = (key) => translate(this._hass, key);
+        this._lastFingerprint = this._fingerprint();
 
         if (this._hass && !this._stateObj) {
-            this.shadowRoot.innerHTML = `${STYLE}
-                <ha-card><div class="warning">${escapeHtml(t("error_entity"))}: ${escapeHtml(this._config.entity)}</div></ha-card>`;
+            this._setCardContent(`<div class="warning">${escapeHtml(t("error_entity"))}: ${escapeHtml(this._config.entity)}</div>`);
             return;
         }
         if (!this._plan) {
-            this.shadowRoot.innerHTML = `${STYLE}<ha-card></ha-card>`;
+            this._setCardContent("");
             return;
         }
 
@@ -493,8 +517,7 @@ class WeekPlannerCard extends HTMLElement {
         // Everything sits in our own positioned box, so the floating editor
         // is placed relative to this card and not to some element of the
         // dashboard (ha-card itself is not reliably positioned).
-        this.shadowRoot.innerHTML = `${STYLE}
-            <ha-card>
+        this._setCardContent(`
               <div class="content">
                 <div class="header">
                     <div class="title">${escapeHtml(title)}</div>
@@ -516,8 +539,7 @@ class WeekPlannerCard extends HTMLElement {
                 ${this._error ? `<div class="error">${escapeHtml(this._error)}</div>` : ""}
                 <div class="hint">${escapeHtml(t("hint"))}</div>
                 ${this._renderEditor()}
-              </div>
-            </ha-card>`;
+              </div>`);
 
         this._attachListeners();
         this._updateNowLine();
@@ -572,6 +594,19 @@ class WeekPlannerCard extends HTMLElement {
         }
         editor.style.top = `${top}px`;
         editor.style.visibility = "visible";
+    }
+
+    /**
+     * Replace only what is inside ha-card. Recreating ha-card itself on every
+     * update restarted its transitions and made the whole card flicker.
+     */
+    _setCardContent(html) {
+        let card = this.shadowRoot.querySelector("ha-card");
+        if (!card) {
+            this.shadowRoot.innerHTML = `${STYLE}<ha-card></ha-card>`;
+            card = this.shadowRoot.querySelector("ha-card");
+        }
+        card.innerHTML = html;
     }
 
     _isOn() {
@@ -701,9 +736,11 @@ class WeekPlannerCard extends HTMLElement {
                 <div class="editor">
                     ${this._renderEditorTitle(t("default_value"))}
                     ${this._renderValueControl(this._plan.default_value)}
-                    <div class="actions">
-                        <button data-action="clear-default">${escapeHtml(t("clear"))}</button>
-                    </div>
+                    ${this._scheduleType === "bool" ? "" : `
+                        <div class="default-help">${escapeHtml(t("default_help"))}</div>
+                        <div class="actions">
+                            <button data-action="clear-default">${escapeHtml(t("clear"))}</button>
+                        </div>`}
                 </div>`;
         }
 
@@ -983,6 +1020,8 @@ class WeekPlannerCard extends HTMLElement {
                 this._setSelectedValue(element.dataset.option === "on");
                 break;
             case "clear-default":
+                // A value tapped just before must not come back later.
+                this._cancelPendingSave();
                 this._plan.default_value = null;
                 this._render();
                 await this._save({ default_value: null });
@@ -1528,6 +1567,11 @@ const STYLE = `
     }
     .copy {
         margin-top: 10px;
+    }
+    .default-help {
+        margin: -2px 0 10px;
+        font-size: 0.8em;
+        color: var(--secondary-text-color);
     }
     .hint {
         margin-top: 10px;

@@ -13,6 +13,20 @@ text of its GitHub release, which the Marketplace (HACS) shows as
   other cards, instead of inside the Week Planner card. It now always opens
   inside the card, over the other days (below early weekdays, above late
   ones).
+- **Flickering when changing the default value.** Every save rebuilt the
+  whole card frame, which made it flash. Now only the content is updated,
+  and only when something visible changed.
+- **"Clear" could undo itself.** Tapping a value and then "Clear" right
+  after saved the value again a moment later. A pending value change is now
+  dropped when the default value is cleared.
+
+### Changed
+
+- **On/off plans no longer show "Clear"** for the default value. Their
+  default is simply *on* or *off*, an empty default was the same as *off*.
+- For number and selection plans the button is now called
+  **"No default value"** and a short text explains what the default value
+  does.
 
 ### Upgrade notes
 
