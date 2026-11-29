@@ -26,6 +26,11 @@ const OPTION_COLORS = [
     "#2196f3", "#ff9800", "#4caf50", "#9c27b0", "#f44336",
     "#009688", "#795548", "#3f51b5", "#cddc39", "#607d8b",
 ];
+// Shown in the color picker of on/off plans while no own color is set.
+// The card itself uses the theme colors then.
+const BOOL_PICKER_COLORS = { on: "#ffc107", off: "#78909c" };
+// Prefix of the color fields in the visual card editor.
+const COLOR_FIELD = "color: ";
 
 // --------------------------------------------------------------------------
 // Translations. The language follows the user's profile in Home Assistant.
@@ -41,7 +46,7 @@ const TRANSLATIONS = {
         now: "Now",
         next: "Next change",
         never: "No change planned",
-        default_value: "Outside of blocks",
+        default_value: "Default value",
         from: "From",
         to: "To",
         value: "Value",
@@ -58,6 +63,7 @@ const TRANSLATIONS = {
         editor_entity: "Entity",
         editor_title: "Title (optional)",
         editor_step: "Drag step in minutes",
+        editor_color: "Color",
     },
     de: {
         days_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
@@ -68,7 +74,7 @@ const TRANSLATIONS = {
         now: "Jetzt",
         next: "Nächster Wechsel",
         never: "Kein Wechsel geplant",
-        default_value: "Außerhalb der Abschnitte",
+        default_value: "Standardwert",
         from: "Von",
         to: "Bis",
         value: "Wert",
@@ -85,6 +91,7 @@ const TRANSLATIONS = {
         editor_entity: "Entität",
         editor_title: "Titel (optional)",
         editor_step: "Raster beim Ziehen in Minuten",
+        editor_color: "Farbe",
     },
 };
 
@@ -167,6 +174,27 @@ function snap(minutes, step) {
 function decimalsOf(step) {
     const text = String(step ?? 1);
     return text.includes(".") ? text.split(".")[1].length : 0;
+}
+
+/**
+ * A color from the card configuration as CSS: [r, g, b] from the color
+ * picker, or a string like "#ff0000" / "red" written in YAML. Anything
+ * else is ignored, so the config cannot inject other CSS.
+ */
+function cssColor(value) {
+    if (Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)) {
+        return `rgb(${value.map((part) => clamp(Math.round(part), 0, 255)).join(", ")})`;
+    }
+    if (typeof value === "string" && /^[#\w(),.%\s-]{1,40}$/.test(value)) {
+        return value;
+    }
+    return null;
+}
+
+/** "#ff9800" -> [255, 152, 0] (for the color picker). */
+function hexToRgb(hex) {
+    const number = parseInt(hex.slice(1), 16);
+    return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
 }
 
 /** Index of the current weekday with Monday = 0. */
@@ -411,9 +439,19 @@ class WeekPlannerCard extends HTMLElement {
             const hue = Math.round(220 - 220 * ratio);
             return `hsl(${hue}, 65%, 48%)`;
         }
+        // Own colors from the card configuration win.
+        const colors = this._config?.colors || {};
         if (this._scheduleType === "select") {
+            const own = cssColor(colors[value]);
+            if (own) {
+                return own;
+            }
             const index = Math.max(0, (attributes.options || []).indexOf(value));
             return OPTION_COLORS[index % OPTION_COLORS.length];
+        }
+        const own = cssColor(colors[value ? "on" : "off"]);
+        if (own) {
+            return own;
         }
         return value
             ? "var(--state-active-color, var(--primary-color))"
@@ -472,12 +510,63 @@ class WeekPlannerCard extends HTMLElement {
                     ${WEEKDAYS.map((day, index) => this._renderDay(day, index)).join("")}
                 </div>
                 ${this._error ? `<div class="error">${escapeHtml(this._error)}</div>` : ""}
+                <div class="hint">${escapeHtml(t("hint"))}</div>
                 ${this._renderEditor()}
-                ${this._selection ? "" : `<div class="hint">${escapeHtml(t("hint"))}</div>`}
             </ha-card>`;
 
         this._attachListeners();
         this._updateNowLine();
+        this._markNarrowBlock();
+        this._placeEditor();
+    }
+
+    /** Mark the selected block when it is too short for grips on its ends. */
+    _markNarrowBlock() {
+        const block = this.shadowRoot.querySelector(".block.selected");
+        if (block && block.getBoundingClientRect().width < 40) {
+            block.classList.add("narrow");
+        }
+    }
+
+    /**
+     * The editor floats over the other days instead of being added below
+     * the bars, so the card keeps its size. It goes below the selected day
+     * if there is room (early weekdays) and above it otherwise (late ones),
+     * and never covers the selected bar itself.
+     */
+    _placeEditor() {
+        const editor = this.shadowRoot.querySelector(".editor");
+        if (!editor) {
+            return;
+        }
+        const card = this.shadowRoot.querySelector("ha-card");
+        const anchor = this._selection.isDefault
+            ? this.shadowRoot.querySelector(".default-value")
+            : this.shadowRoot.querySelector(`.row[data-row="${this._selection.day}"]`);
+        if (!card || !anchor) {
+            return;
+        }
+        const gap = 6;
+        const cardRect = card.getBoundingClientRect();
+        const anchorRect = anchor.getBoundingClientRect();
+        const height = editor.offsetHeight;
+        const anchorTop = anchorRect.top - cardRect.top;
+        const anchorBottom = anchorRect.bottom - cardRect.top;
+        const roomBelow = cardRect.height - anchorBottom - gap;
+        const roomAbove = anchorTop - gap;
+
+        let top;
+        if (this._selection.isDefault || height <= roomBelow) {
+            top = anchorBottom + gap;
+        } else if (height <= roomAbove) {
+            top = anchorTop - gap - height;
+        } else {
+            // Fits nowhere completely (e.g. with the copy panel open): hang
+            // out of the card at the bottom instead of covering the bar.
+            top = anchorBottom + gap;
+        }
+        editor.style.top = `${top}px`;
+        editor.style.visibility = "visible";
     }
 
     _isOn() {
@@ -516,10 +605,11 @@ class WeekPlannerCard extends HTMLElement {
         const defaultValue = this._scheduleType === "bool"
             ? (this._plan.default_value ?? false)
             : this._plan.default_value;
-        const gapStyle = defaultValue === null || defaultValue === false
+        // "Off" without an own color stays the plain grey bar.
+        const plainOff = defaultValue === false && !cssColor(this._config.colors?.off);
+        const gapStyle = defaultValue === null || plainOff
             ? ""
             : `background-color: color-mix(in srgb, ${this._colorOf(defaultValue)} 30%, var(--secondary-background-color));`;
-        const hasSelection = this._selection && !this._selection.isDefault && this._selection.day === day;
         const blocksHtml = blocks.map((block, index) => {
             const selected = this._selection && !this._selection.isDefault
                 && this._selection.day === day && this._selection.index === index;
@@ -537,7 +627,7 @@ class WeekPlannerCard extends HTMLElement {
         }).join("");
 
         return `
-            <div class="row ${hasSelection ? "has-selection" : ""}">
+            <div class="row" data-row="${day}">
                 <div class="label ${isToday ? "today" : ""}">${escapeHtml(t("days_short")[dayIndex])}</div>
                 <div class="track" data-day="${day}" style="${gapStyle}">
                     ${blocksHtml}
@@ -604,11 +694,10 @@ class WeekPlannerCard extends HTMLElement {
         if (this._selection.isDefault) {
             return `
                 <div class="editor">
-                    <div class="editor-title">${escapeHtml(t("default_value"))}</div>
+                    ${this._renderEditorTitle(t("default_value"))}
                     ${this._renderValueControl(this._plan.default_value)}
                     <div class="actions">
                         <button data-action="clear-default">${escapeHtml(t("clear"))}</button>
-                        <button data-action="close">${escapeHtml(t("close"))}</button>
                     </div>
                 </div>`;
         }
@@ -626,7 +715,7 @@ class WeekPlannerCard extends HTMLElement {
 
         return `
             <div class="editor">
-                <div class="editor-title">${escapeHtml(t("days_long")[dayIndex])}</div>
+                ${this._renderEditorTitle(t("days_long")[dayIndex])}
                 <div class="times">
                     <label>${escapeHtml(t("from"))}
                         <input type="time" step="300" data-field="start" value="${formatTime(block.start)}">
@@ -639,13 +728,21 @@ class WeekPlannerCard extends HTMLElement {
                 <div class="actions">
                     <button class="danger" data-action="delete">${escapeHtml(t("delete"))}</button>
                     <button data-action="toggle-copy-panel">${escapeHtml(t("copy_day"))}</button>
-                    <button data-action="close">${escapeHtml(t("close"))}</button>
                 </div>
                 ${this._showCopy ? `
                     <div class="copy">
                         <div class="chips">${copyChips}</div>
                         <button data-action="apply-copy" ${this._copyTargets.size ? "" : "disabled"}>${escapeHtml(t("apply"))}</button>
                     </div>` : ""}
+            </div>`;
+    }
+
+    _renderEditorTitle(text) {
+        const label = escapeHtml(translate(this._hass, "close"));
+        return `
+            <div class="editor-title">
+                <span>${escapeHtml(text)}</span>
+                <button class="icon" data-action="close" aria-label="${label}" title="${label}">✕</button>
             </div>`;
     }
 
@@ -999,24 +1096,88 @@ class WeekPlannerCardEditor extends HTMLElement {
         }
         if (!this._form) {
             this._form = document.createElement("ha-form");
-            this._form.computeLabel = (schema) => translate(this._hass, `editor_${schema.name === "step_minutes" ? "step" : schema.name}`);
-            this._form.addEventListener("value-changed", (event) => {
-                this._config = event.detail.value;
-                this.dispatchEvent(new CustomEvent("config-changed", {
-                    detail: { config: this._config },
-                    bubbles: true,
-                    composed: true,
-                }));
-            });
+            this._form.computeLabel = (schema) => this._label(schema.name);
+            this._form.addEventListener("value-changed", (event) => this._onFormChanged(event.detail.value));
             this.appendChild(this._form);
         }
         this._form.hass = this._hass;
-        this._form.data = this._config;
+        this._form.data = this._formData();
         this._form.schema = [
             { name: "entity", required: true, selector: { entity: { filter: { integration: DOMAIN } } } },
             { name: "title", selector: { text: {} } },
             { name: "step_minutes", selector: { number: { min: 5, max: 60, step: 5, mode: "box" } } },
+            ...this._colorKeys().map((key) => ({ name: `${COLOR_FIELD}${key}`, selector: { color_rgb: {} } })),
         ];
+    }
+
+    /**
+     * Keys that get an own color: "on"/"off" for on/off plans, the option
+     * names for selection plans. Number plans use a fixed blue-to-red scale.
+     */
+    _colorKeys() {
+        const attributes = this._hass.states[this._config.entity]?.attributes || {};
+        if (attributes.schedule_type === "bool") {
+            return ["on", "off"];
+        }
+        if (attributes.schedule_type === "select") {
+            return attributes.options || [];
+        }
+        return [];
+    }
+
+    /** The picker needs a start color, without one it would show black. */
+    _pickerDefault(key, index) {
+        if (key in BOOL_PICKER_COLORS && this._colorKeys()[0] === "on") {
+            return hexToRgb(BOOL_PICKER_COLORS[key]);
+        }
+        return hexToRgb(OPTION_COLORS[index % OPTION_COLORS.length]);
+    }
+
+    _label(name) {
+        if (name.startsWith(COLOR_FIELD)) {
+            const key = name.slice(COLOR_FIELD.length);
+            const text = key === "on" || key === "off" ? translate(this._hass, key) : key;
+            return `${translate(this._hass, "editor_color")}: ${text}`;
+        }
+        return translate(this._hass, `editor_${name === "step_minutes" ? "step" : name}`);
+    }
+
+    /** Flat form data: the colors appear as single fields. */
+    _formData() {
+        const data = { ...this._config };
+        delete data.colors;
+        this._colorKeys().forEach((key, index) => {
+            data[`${COLOR_FIELD}${key}`] = this._config.colors?.[key] ?? this._pickerDefault(key, index);
+        });
+        return data;
+    }
+
+    /** Back from flat form data to the config, keeping only changed colors. */
+    _onFormChanged(value) {
+        const config = {};
+        const colors = { ...(this._config.colors || {}) };
+        const keys = this._colorKeys();
+        for (const [name, fieldValue] of Object.entries(value)) {
+            if (!name.startsWith(COLOR_FIELD)) {
+                config[name] = fieldValue;
+                continue;
+            }
+            const key = name.slice(COLOR_FIELD.length);
+            const preset = this._pickerDefault(key, keys.indexOf(key));
+            if (JSON.stringify(fieldValue) === JSON.stringify(preset) && !(key in colors)) {
+                continue;
+            }
+            colors[key] = fieldValue;
+        }
+        if (Object.keys(colors).length) {
+            config.colors = colors;
+        }
+        this._config = config;
+        this.dispatchEvent(new CustomEvent("config-changed", {
+            detail: { config: this._config },
+            bubbles: true,
+            composed: true,
+        }));
     }
 }
 
@@ -1027,10 +1188,13 @@ class WeekPlannerCardEditor extends HTMLElement {
 const STYLE = `
 <style>
     :host {
-        --wp-track-height: 34px;
+        --wp-track-height: 30px;
         --wp-radius: 6px;
+        --wp-block-radius: 3px;
     }
     ha-card {
+        display: block;
+        position: relative;
         padding: 12px 16px 16px;
         user-select: none;
         -webkit-user-select: none;
@@ -1139,7 +1303,7 @@ const STYLE = `
         top: 0;
         bottom: 0;
         min-width: 3px;
-        border-radius: var(--wp-radius);
+        border-radius: var(--wp-block-radius);
         box-sizing: border-box;
         display: flex;
         align-items: center;
@@ -1149,8 +1313,8 @@ const STYLE = `
         cursor: grab;
     }
     .block.selected {
-        outline: 3px solid var(--primary-text-color);
-        outline-offset: 1px;
+        outline: 2px solid var(--primary-text-color);
+        outline-offset: 0;
         z-index: 2;
     }
     .block-label {
@@ -1164,29 +1328,49 @@ const STYLE = `
         pointer-events: none;
         text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
     }
-    /* Large round grips below the edges of the selected block, so they
-       never cover the block itself (short blocks stay movable). */
-    .row.has-selection {
-        margin-bottom: 30px;
-    }
+    /* Small round grips centered on the ends of the selected block. The
+       visible dot is small, the touch area around it (::before) is larger
+       and reaches mostly outwards, so short blocks can still be moved. */
     .handle {
         position: absolute;
-        top: calc(100% + 2px);
-        width: 26px;
-        height: 26px;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        margin-top: -7px;
         border-radius: 50%;
         background: var(--card-background-color, #fff);
-        border: 3px solid var(--primary-text-color);
+        border: 2px solid var(--primary-text-color);
         box-sizing: border-box;
         cursor: ew-resize;
         touch-action: none;
         z-index: 3;
     }
+    .handle::before {
+        content: "";
+        position: absolute;
+        top: -12px;
+        bottom: -12px;
+    }
     .handle.start {
-        left: -13px;
+        left: -7px;
+    }
+    .handle.start::before {
+        left: -14px;
+        right: -2px;
     }
     .handle.end {
-        right: -13px;
+        right: -7px;
+    }
+    .handle.end::before {
+        left: -2px;
+        right: -14px;
+    }
+    /* Short blocks: grips sit fully outside, the block stays grabbable. */
+    .block.narrow .handle.start {
+        left: -16px;
+    }
+    .block.narrow .handle.end {
+        right: -16px;
     }
     .now-line {
         position: absolute;
@@ -1210,32 +1394,53 @@ const STYLE = `
         pointer-events: none;
         z-index: 5;
     }
+    /* Floats over the other days, placed by _placeEditor(). */
     .editor {
-        margin-top: 12px;
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        z-index: 10;
+        visibility: hidden;
         padding: 12px;
+        border: 1px solid var(--divider-color);
         border-radius: var(--wp-radius);
-        background: var(--secondary-background-color);
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
     }
     .editor-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
         font-weight: 500;
-        margin-bottom: 8px;
+        margin: -4px -4px 6px 0;
+    }
+    button.icon {
+        min-height: 0;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: none;
+        background: none;
+        font-size: 1.1em;
+        color: var(--secondary-text-color);
     }
     .times {
         display: flex;
         gap: 12px;
         flex-wrap: wrap;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
     }
     .times label {
         display: flex;
-        flex-direction: column;
+        align-items: center;
+        gap: 6px;
         font-size: 0.85em;
         color: var(--secondary-text-color);
     }
     input[type="time"] {
         font: inherit;
-        font-size: 1.1em;
-        padding: 6px 8px;
+        font-size: 1em;
+        padding: 4px 6px;
         border: 1px solid var(--divider-color);
         border-radius: var(--wp-radius);
         background: var(--card-background-color);
@@ -1245,7 +1450,7 @@ const STYLE = `
         display: flex;
         align-items: center;
         gap: 16px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
     }
     .value-input {
         display: flex;
@@ -1272,7 +1477,7 @@ const STYLE = `
     button {
         font: inherit;
         padding: 8px 12px;
-        min-height: 40px;
+        min-height: 36px;
         border: 1px solid var(--divider-color);
         border-radius: var(--wp-radius);
         background: var(--card-background-color);
@@ -1299,7 +1504,7 @@ const STYLE = `
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
     }
     .actions {
         margin-bottom: 0;

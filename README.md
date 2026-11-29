@@ -76,13 +76,22 @@ type: custom:week-planner-card
 entity: sensor.living_room_target_temperature
 title: Heating times   # optional, defaults to the entity name
 step_minutes: 15       # optional, grid when dragging
+colors:                # optional, on/off and selection plans
+    "on": [76, 175, 80]    # on/off plans: keys "on" and "off"
+    "off": "#455a64"
+    # selection plans: one key per option, e.g. closed: [33, 33, 33]
 ```
 
+Colors can also be picked in the visual card editor. Number plans always use
+a scale from blue (minimum) to red (maximum).
+
 - Tap a free spot on a bar to add a one-hour block.
-- Drag a block to move it. Tap it to select it: round grips appear below its
-  edges for changing start and end, and a panel opens with exact times, the
-  value, *Delete* and *Copy this day to …*.
-- The value outside of the blocks is shown above the bars, tap it to change it.
+- Drag a block to move it. Tap it to select it: small round grips appear on
+  its ends for changing start and end, and a panel opens over the other days
+  with exact times, the value, *Delete* and *Copy this day to …*. The card
+  keeps its size.
+- The default value (used outside of the blocks) is shown above the bars, tap
+  it to change it.
 - Number values can be typed (comma or dot) or changed with − and +.
 - Every change is saved immediately.
 
