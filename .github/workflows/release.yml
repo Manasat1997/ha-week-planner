@@ -1,0 +1,41 @@
+name: Release
+
+# Creates a GitHub release (and its tag) whenever the version in
+# manifest.json changes on main. The Marketplace (HACS) then shows that
+# version number and offers it as an update.
+#
+# To release: raise "version" in custom_components/week_planner/manifest.json
+# in a pull request and merge it.
+
+on:
+    push:
+        branches: [main]
+        paths:
+            - custom_components/week_planner/manifest.json
+            - .github/workflows/release.yml
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+jobs:
+    release:
+        name: Create release
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Read version from manifest.json
+              id: version
+              run: echo "tag=v$(jq -r .version custom_components/week_planner/manifest.json)" >> "$GITHUB_OUTPUT"
+
+            - name: Create the release if it does not exist yet
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TAG: ${{ steps.version.outputs.tag }}
+              run: |
+                  if gh release view "$TAG" > /dev/null 2>&1; then
+                      echo "Release $TAG already exists, nothing to do."
+                  else
+                      gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+                  fi

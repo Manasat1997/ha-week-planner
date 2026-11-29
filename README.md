@@ -135,6 +135,12 @@ The card and the action need the *control* permission on the entity. Regular
 (non-admin) users have it by default. Creating, renaming or deleting a plan
 stays an admin task.
 
+## Releases
+
+Raise `version` in `custom_components/week_planner/manifest.json` and merge it
+into `main`. A workflow then creates the matching GitHub release (`v0.1.0`, …),
+which the Marketplace shows as the installed and available version.
+
 ## Development
 
 ```bash
