@@ -88,10 +88,12 @@ class ValueSpec:
 
     @staticmethod
     def _validate_bool(value: Any) -> bool:
-        # A block of an on/off schedule is always "on". Accept the obvious
-        # spellings so automations may pass a value without thinking about it.
+        # A block without a value means "on", which keeps simple plans simple.
+        # Accept the obvious spellings so automations may pass either form.
         if value is None or value is True or str(value).lower() in ("on", "true"):
             return True
+        if value is False or str(value).lower() in ("off", "false"):
+            return False
         raise ScheduleError("invalid_bool_value", value=value)
 
     def _validate_number(self, value: Any) -> float:
@@ -214,9 +216,7 @@ class WeekSchedule:
 
     def as_dict(self, spec: ValueSpec) -> dict[str, Any]:
         """Serialise to the same format the ``set_schedule`` action accepts."""
-        result: dict[str, Any] = {}
-        if spec.schedule_type != TYPE_BOOL:
-            result[KEY_DEFAULT_VALUE] = self.default_value
+        result: dict[str, Any] = {KEY_DEFAULT_VALUE: self.default_value}
         for day in WEEKDAYS:
             result[day] = [
                 _block_as_dict(block, spec) for block in self.days.get(day, ())
@@ -225,13 +225,11 @@ class WeekSchedule:
 
 
 def _block_as_dict(block: Block, spec: ValueSpec) -> dict[str, Any]:
-    item: dict[str, Any] = {
+    return {
         KEY_FROM: format_time(block.start),
         KEY_TO: format_time(block.end),
+        KEY_VALUE: block.value,
     }
-    if spec.schedule_type != TYPE_BOOL:
-        item[KEY_VALUE] = block.value
-    return item
 
 
 def parse_day(raw_blocks: Iterable[Mapping[str, Any]], spec: ValueSpec) -> tuple[Block, ...]:
@@ -279,8 +277,6 @@ def parse_schedule(
 
     default_value = base.default_value
     if KEY_DEFAULT_VALUE in raw:
-        if spec.schedule_type == TYPE_BOOL:
-            raise ScheduleError("default_not_supported")
         # None clears the default value again.
         raw_default = raw[KEY_DEFAULT_VALUE]
         default_value = None if raw_default is None else spec.validate(raw_default)
@@ -308,7 +304,7 @@ def load_schedule(raw: Mapping[str, Any] | None, spec: ValueSpec) -> tuple[WeekS
             days[day] = ()
 
     default_value = None
-    if spec.schedule_type != TYPE_BOOL and raw.get(KEY_DEFAULT_VALUE) is not None:
+    if raw.get(KEY_DEFAULT_VALUE) is not None:
         try:
             default_value = spec.validate(raw[KEY_DEFAULT_VALUE])
         except ScheduleError as err:

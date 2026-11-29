@@ -70,35 +70,35 @@
             "fields": {
                 "default_value": {
                     "name": "Default value",
-                    "description": "Value outside of all time blocks (not for on/off plans). Empty clears it."
+                    "description": "Value outside of all time blocks. On/off plans: on or off (empty = off). Empty clears it."
                 },
                 "monday": {
                     "name": "Monday",
-                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value (not for on/off plans). An empty list clears the day."
+                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
                 },
                 "tuesday": {
                     "name": "Tuesday",
-                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value (not for on/off plans). An empty list clears the day."
+                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
                 },
                 "wednesday": {
                     "name": "Wednesday",
-                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value (not for on/off plans). An empty list clears the day."
+                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
                 },
                 "thursday": {
                     "name": "Thursday",
-                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value (not for on/off plans). An empty list clears the day."
+                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
                 },
                 "friday": {
                     "name": "Friday",
-                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value (not for on/off plans). An empty list clears the day."
+                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
                 },
                 "saturday": {
                     "name": "Saturday",
-                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value (not for on/off plans). An empty list clears the day."
+                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
                 },
                 "sunday": {
                     "name": "Sunday",
-                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value (not for on/off plans). An empty list clears the day."
+                    "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
                 }
             }
         },
@@ -127,7 +127,7 @@
             "message": "The block starting at {start} needs a value."
         },
         "invalid_bool_value": {
-            "message": "On/off plans have no values (got \"{value}\")."
+            "message": "On/off plans only accept on or off (got \"{value}\")."
         },
         "invalid_number": {
             "message": "\"{value}\" is not a number."
@@ -140,9 +140,6 @@
         },
         "invalid_option": {
             "message": "\"{value}\" is not one of the options: {options}."
-        },
-        "default_not_supported": {
-            "message": "On/off plans have no default value."
         }
     }
 }

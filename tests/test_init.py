@@ -79,7 +79,9 @@ async def test_bool_plan(hass: HomeAssistant, berlin: None, freezer: FrozenDateT
     state = hass.states.get(BOOL_ENTITY)
     assert state.state == "on"
     assert state.attributes["next_event"] == local(8, 30)
-    assert state.attributes["schedule"]["monday"] == [{"from": "06:00", "to": "08:30"}]
+    assert state.attributes["schedule"]["monday"] == [
+        {"from": "06:00", "to": "08:30", "value": True}
+    ]
 
     # The entity switches by itself when the next event is reached.
     freezer.move_to(local(8, 30))
@@ -207,5 +209,6 @@ async def test_get_schedule(hass: HomeAssistant, berlin: None) -> None:
         blocking=True,
         return_response=True,
     )
-    assert response[BOOL_ENTITY]["friday"] == [{"from": "17:00", "to": "24:00"}]
+    assert response[BOOL_ENTITY]["friday"] == [{"from": "17:00", "to": "24:00", "value": True}]
+    assert response[BOOL_ENTITY]["default_value"] is None
     assert response[BOOL_ENTITY]["monday"] == []
