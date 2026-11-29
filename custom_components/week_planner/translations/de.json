@@ -1,0 +1,148 @@
+{
+    "title": "Week Planner",
+    "config": {
+        "step": {
+            "user": {
+                "title": "Neuer Wochenplan",
+                "description": "Füge danach die Karte „Week Planner“ zu einem Dashboard hinzu. Jeder Benutzer, der die Entität steuern darf, kann den Plan dann dort bearbeiten.",
+                "data": {
+                    "name": "Name",
+                    "schedule_type": "Typ"
+                },
+                "data_description": {
+                    "schedule_type": "Kann später nicht geändert werden."
+                }
+            },
+            "number": {
+                "title": "Wertebereich",
+                "data": {
+                    "min": "Minimum",
+                    "max": "Maximum",
+                    "step": "Schrittweite",
+                    "unit_of_measurement": "Einheit",
+                    "device_class": "Geräteklasse"
+                },
+                "data_description": {
+                    "step": "Erlaubt sind Werte in dieser Schrittweite, gezählt ab dem Minimum, z. B. 0,5.",
+                    "unit_of_measurement": "Optional, z. B. °C oder %."
+                }
+            },
+            "select": {
+                "title": "Optionen",
+                "data": {
+                    "options": "Optionen"
+                },
+                "data_description": {
+                    "options": "Jede Option eintippen und Enter drücken. Mindestens 2, höchstens 20."
+                }
+            }
+        },
+        "error": {
+            "max_not_above_min": "Das Maximum muss größer als das Minimum sein.",
+            "step_not_positive": "Die Schrittweite muss größer als 0 sein.",
+            "too_many_steps": "Die Schrittweite ist für diesen Bereich zu klein (mehr als 10.000 Schritte).",
+            "too_few_options": "Gib mindestens 2 verschiedene Optionen ein.",
+            "too_many_options": "Gib höchstens 20 Optionen ein.",
+            "option_too_long": "Eine Option darf höchstens 50 Zeichen lang sein."
+        }
+    },
+    "selector": {
+        "schedule_type": {
+            "options": {
+                "bool": "Ein/Aus",
+                "number": "Zahl (z. B. Solltemperatur)",
+                "select": "Auswahl (feste Optionen)"
+            }
+        },
+        "device_class": {
+            "options": {
+                "temperature": "Temperatur",
+                "humidity": "Luftfeuchtigkeit",
+                "power": "Leistung",
+                "illuminance": "Beleuchtungsstärke"
+            }
+        }
+    },
+    "services": {
+        "set_schedule": {
+            "name": "Zeitplan setzen",
+            "description": "Ändert den Wochenplan. Nicht angegebene Tage bleiben unverändert.",
+            "fields": {
+                "default_value": {
+                    "name": "Grundwert",
+                    "description": "Wert außerhalb aller Zeitabschnitte (nicht bei Ein/Aus-Plänen). Leer löscht ihn."
+                },
+                "monday": {
+                    "name": "Montag",
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                },
+                "tuesday": {
+                    "name": "Dienstag",
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                },
+                "wednesday": {
+                    "name": "Mittwoch",
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                },
+                "thursday": {
+                    "name": "Donnerstag",
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                },
+                "friday": {
+                    "name": "Freitag",
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                },
+                "saturday": {
+                    "name": "Samstag",
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                },
+                "sunday": {
+                    "name": "Sonntag",
+                    "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value (nicht bei Ein/Aus-Plänen). Eine leere Liste leert den Tag."
+                }
+            }
+        },
+        "get_schedule": {
+            "name": "Zeitplan abrufen",
+            "description": "Gibt den Wochenplan der gewählten Entitäten zurück."
+        }
+    },
+    "exceptions": {
+        "no_target": {
+            "message": "Es wurde keine Week-Planner-Entität ausgewählt."
+        },
+        "invalid_time": {
+            "message": "Ungültige Uhrzeit „{value}“. Format HH:MM; 24:00 nur als Ende."
+        },
+        "missing_time": {
+            "message": "Jeder Zeitabschnitt braucht „from“ und „to“."
+        },
+        "start_not_before_end": {
+            "message": "Der Abschnitt {start}–{end} muss vor seinem Ende beginnen."
+        },
+        "blocks_overlap": {
+            "message": "Die Abschnitte {first} und {second} überschneiden sich."
+        },
+        "missing_value": {
+            "message": "Der Abschnitt ab {start} braucht einen Wert."
+        },
+        "invalid_bool_value": {
+            "message": "Ein/Aus-Pläne haben keine Werte (erhalten: „{value}“)."
+        },
+        "invalid_number": {
+            "message": "„{value}“ ist keine Zahl."
+        },
+        "number_out_of_range": {
+            "message": "{value} liegt außerhalb des erlaubten Bereichs {min} bis {max}."
+        },
+        "number_not_on_step": {
+            "message": "{value} passt nicht zur Schrittweite {step}."
+        },
+        "invalid_option": {
+            "message": "„{value}“ ist keine der Optionen: {options}."
+        },
+        "default_not_supported": {
+            "message": "Ein/Aus-Pläne haben keinen Grundwert."
+        }
+    }
+}
