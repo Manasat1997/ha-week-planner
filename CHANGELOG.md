@@ -4,6 +4,21 @@ All notable changes of Week Planner. The section of a version is used as the
 text of its GitHub release, which the Marketplace (HACS) shows as
 "What's changed".
 
+## [0.2.1] - 2026-11-29
+
+### Fixed
+
+- **The editing panel opened in the wrong place.** On real dashboards the
+  panel for a block could appear at the very top of the dashboard, on top of
+  other cards, instead of inside the Week Planner card. It now always opens
+  inside the card, over the other days (below early weekdays, above late
+  ones).
+
+### Upgrade notes
+
+- After the update restart Home Assistant and reload the browser (or clear
+  the app cache on phones) so the fixed card is loaded.
+
 ## [0.2.0] - 2026-11-29
 
 ### New

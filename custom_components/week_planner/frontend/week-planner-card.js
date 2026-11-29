@@ -490,8 +490,12 @@ class WeekPlannerCard extends HTMLElement {
         }
         const currentValue = this._scheduleType === "bool" ? this._isOn() : this._currentValue();
 
+        // Everything sits in our own positioned box, so the floating editor
+        // is placed relative to this card and not to some element of the
+        // dashboard (ha-card itself is not reliably positioned).
         this.shadowRoot.innerHTML = `${STYLE}
             <ha-card>
+              <div class="content">
                 <div class="header">
                     <div class="title">${escapeHtml(title)}</div>
                     <div class="status">
@@ -512,6 +516,7 @@ class WeekPlannerCard extends HTMLElement {
                 ${this._error ? `<div class="error">${escapeHtml(this._error)}</div>` : ""}
                 <div class="hint">${escapeHtml(t("hint"))}</div>
                 ${this._renderEditor()}
+              </div>
             </ha-card>`;
 
         this._attachListeners();
@@ -539,7 +544,7 @@ class WeekPlannerCard extends HTMLElement {
         if (!editor) {
             return;
         }
-        const card = this.shadowRoot.querySelector("ha-card");
+        const card = this.shadowRoot.querySelector(".content");
         const anchor = this._selection.isDefault
             ? this.shadowRoot.querySelector(".default-value")
             : this.shadowRoot.querySelector(`.row[data-row="${this._selection.day}"]`);
@@ -1194,10 +1199,12 @@ const STYLE = `
     }
     ha-card {
         display: block;
-        position: relative;
         padding: 12px 16px 16px;
         user-select: none;
         -webkit-user-select: none;
+    }
+    .content {
+        position: relative;
     }
     .header {
         display: flex;
@@ -1397,8 +1404,8 @@ const STYLE = `
     /* Floats over the other days, placed by _placeEditor(). */
     .editor {
         position: absolute;
-        left: 12px;
-        right: 12px;
+        left: -4px;
+        right: -4px;
         z-index: 10;
         visibility: hidden;
         padding: 12px;
