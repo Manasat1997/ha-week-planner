@@ -102,6 +102,38 @@ function translate(hass, key) {
 // Small helpers
 // --------------------------------------------------------------------------
 
+/**
+ * Turn whatever callService rejected with into readable text.
+ *
+ * Websocket errors are plain objects like {code, message}, not Error
+ * instances, and a lost connection rejects with a number or an object
+ * without message. String(err) would show "[object Object]" then.
+ */
+function errorText(err) {
+    if (err === null || err === undefined) {
+        return "?";
+    }
+    if (typeof err === "string") {
+        return err;
+    }
+    if (typeof err === "number") {
+        // home-assistant-js-websocket: 1 = connection error, 2/3 = auth, 4 = lost
+        return err === 1 || err === 4 ? "connection lost" : `error ${err}`;
+    }
+    const message = err.message || err.error?.message || err.body?.message;
+    if (message) {
+        return err.code ? `${message} (${err.code})` : message;
+    }
+    if (err.code) {
+        return String(err.code);
+    }
+    try {
+        return JSON.stringify(err);
+    } catch {
+        return String(err);
+    }
+}
+
 function escapeHtml(value) {
     return String(value ?? "")
         .replace(/&/g, "&amp;")
@@ -330,7 +362,7 @@ class WeekPlannerCard extends HTMLElement {
     }
 
     async _describeError(err) {
-        const fallback = `${translate(this._hass, "error_save")}: ${err?.message || err}`;
+        const fallback = `${translate(this._hass, "error_save")}: ${errorText(err)}`;
         if (!err?.translation_key || !this._hass.localize) {
             return fallback;
         }
