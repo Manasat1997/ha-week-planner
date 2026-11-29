@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes of Week Planner. The section of a version is used as the
+text of its GitHub release, which the Marketplace (HACS) shows as
+"What's changed".
+
+## [0.2.0] - 2026-11-29
+
+### New
+
+- **Default value for on/off plans.** An on/off plan can now be *on* outside
+  of its blocks. Each block switches either on or off, so "always on, but off
+  at night" is one block instead of many.
+  - Action: `default_value: on` (or `off`), and `value: on`/`off` per block.
+    A block without `value` is still `on`, so existing plans keep working.
+- **Type numbers on the keyboard.** The value of a number plan can now be
+  typed directly (comma or dot), next to the − and + buttons. It is rounded
+  to the step and kept within minimum and maximum.
+- **Own colors in the card.** In the visual card editor (or with `colors:` in
+  YAML) you can pick a color for *on* and *off*, and for every option of a
+  selection plan. The colors belong to the card, so two cards can show the
+  same plan differently. Number plans keep the blue-to-red scale.
+- **Brand icon.** The integration now shows its own icon in Home Assistant
+  and in the Marketplace.
+
+### Changed
+
+- **The editing panel floats over the other days** instead of being added
+  below the bars. For early weekdays it opens below the selected day, for
+  late weekdays above it. The card keeps its size, so nothing jumps and no
+  scrolling is needed. *Close* is now the ✕ in the top right corner.
+- **Slimmer blocks.** Thinner outline, smaller corner radius, and small round
+  grips centered on the ends of the selected block instead of large circles
+  below it. The following days no longer move down when a block is selected.
+  On very short blocks the grips sit fully outside, so the block itself can
+  still be dragged.
+- **"Outside of blocks" is now called "Default value"** ("Standardwert" in
+  German). The free parts of the bars are lightly tinted with the default
+  value, so a plan that is *on* by default no longer looks *off*.
+- The default value row is shown for all plan types.
+
+### Fixed
+
+- **Readable error messages.** When saving failed (for example because the
+  connection to Home Assistant dropped), the card showed
+  "Could not save: [object Object]". It now shows the actual reason, such as
+  "connection lost" or the validation message.
+
+### Upgrade notes
+
+- After the update restart Home Assistant and reload the browser (or clear
+  the app cache on phones) so the new card is loaded.
+- Existing plans and cards keep working without changes.
+
+## [0.1.0] - 2026-11-29
+
+First release.
+
+- Week plans as helpers with three types: on/off (`binary_sensor`), number
+  (`sensor` with unit, minimum, maximum and step) and selection (`sensor`
+  with fixed options).
+- `next_event` attribute like the built-in schedule helper, plus
+  `next_value`. Adjacent blocks with the same value count as one.
+- Actions `week_planner.set_schedule` and `week_planner.get_schedule`, usable
+  by regular (non-admin) users with the *control* permission.
+- Lovelace card `custom:week-planner-card` with one draggable bar per
+  weekday, shipped with the integration and loaded automatically.
+- English and German, following each user's profile language.
