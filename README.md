@@ -69,6 +69,16 @@ your configuration and restart Home Assistant.
 A new plan is empty: on/off plans are `off`, number and selection plans are
 `unknown` until a default value or a block is set.
 
+### Holidays (optional)
+
+A plan can get an extra row for holidays that applies instead of the
+weekday. Open *Settings → Devices & services → Week Planner*, choose the plan
+and *Configure*, then pick a **holiday calendar**. Every day with an event in
+that calendar is a holiday. The built-in *Holiday* integration provides a
+calendar with the public holidays of your country and region; any other
+calendar (for example vacation days) works too. Leave the field empty to
+remove the holiday row again.
+
 ## The card
 
 ```yaml
@@ -121,6 +131,9 @@ data:
 
 On/off plans use `on`/`off` (or `true`/`false`) as values. A block without
 `value` is `on`, and without `default_value` the plan is `off` between blocks.
+
+`holiday` works like a weekday and applies on holidays, see
+[Holidays](#holidays-optional).
 
 ### `week_planner.get_schedule`
 

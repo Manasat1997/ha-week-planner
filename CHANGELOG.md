@@ -4,6 +4,34 @@ All notable changes of Week Planner. The section of a version is used as the
 text of its GitHub release, which the Marketplace (HACS) shows as
 "What's changed".
 
+## [0.3.0] - 2026-11-29
+
+### New
+
+- **Optional holiday row.** A plan can now have an eighth row, *Holiday*
+  ("FT" for Feiertag in German), that applies instead of the weekday on
+  holidays. State, `next_event` and `next_value` take holidays into account,
+  so for example the heating starts later on a public holiday.
+  - An admin switches it on per plan: *Settings → Devices & services → Week
+    Planner → (plan) → Configure*, then choose a **holiday calendar**.
+  - Every day with an event in that calendar counts as a holiday. The
+    built-in **Holiday** integration of Home Assistant provides a calendar
+    with the public holidays of your country and region. Your own calendar
+    (for example vacation days) works as well.
+  - Without a calendar nothing changes, the card shows the seven weekdays as
+    before.
+- The card highlights the holiday row instead of the weekday when today is a
+  holiday, and *Copy this day to …* also offers the holiday row.
+- Action `week_planner.set_schedule` accepts `holiday` like a weekday, and
+  `get_schedule` returns it.
+- New attributes when a calendar is set: `holiday_calendar`, `holiday_today`
+  and `holidays` (the holidays of the next days).
+
+### Notes
+
+- Holidays are read for the next 9 days, again every night and whenever the
+  calendar changes. If the calendar cannot be read, the weekdays apply.
+
 ## [0.2.1] - 2026-11-29
 
 ### Fixed

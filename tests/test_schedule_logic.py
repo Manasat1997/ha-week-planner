@@ -201,3 +201,45 @@ class TestLoadSchedule:
         loaded, problems = load_schedule(stored, SELECT_SPEC)
         assert problems == []
         assert loaded == schedule
+
+
+class TestHolidays:
+    """The holiday row replaces the weekday on holidays."""
+
+    RAW = {
+        "default_value": "off",
+        "monday": [{"from": "06:00", "to": "08:00"}],
+        "holiday": [{"from": "08:00", "to": "12:00"}],
+    }
+
+    def test_holiday_replaces_weekday(self) -> None:
+        schedule = parse_schedule(self.RAW, BOOL_SPEC)
+        holidays = {local(*MONDAY).date()}
+        # 07:00 would be on according to Monday, but it is a holiday.
+        assert current_value(schedule, BOOL_SPEC, local(*MONDAY, 7), holidays) is False
+        assert current_value(schedule, BOOL_SPEC, local(*MONDAY, 9), holidays) is True
+        # Without the holiday the normal Monday applies.
+        assert current_value(schedule, BOOL_SPEC, local(*MONDAY, 7)) is True
+
+    def test_next_change_uses_holiday_blocks(self) -> None:
+        schedule = parse_schedule(self.RAW, BOOL_SPEC)
+        holidays = {local(*MONDAY).date()}
+        assert next_change(schedule, BOOL_SPEC, local(*MONDAY, 5), holidays) == (
+            local(*MONDAY, 8),
+            True,
+        )
+
+    def test_holiday_next_week_only(self) -> None:
+        """Only the dated Monday is a holiday, the following one is normal."""
+        schedule = parse_schedule(self.RAW, BOOL_SPEC)
+        holidays = {local(2026, 12, 7).date()}
+        assert next_change(schedule, BOOL_SPEC, local(*MONDAY, 9), holidays) == (
+            local(2026, 12, 7, 8),
+            True,
+        )
+
+    def test_holiday_is_stored(self) -> None:
+        schedule = parse_schedule(self.RAW, BOOL_SPEC)
+        assert schedule.as_dict(BOOL_SPEC)["holiday"] == [
+            {"from": "08:00", "to": "12:00", "value": True}
+        ]

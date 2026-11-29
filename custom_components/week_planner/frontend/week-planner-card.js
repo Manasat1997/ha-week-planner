@@ -13,6 +13,9 @@ const DOMAIN = "week_planner";
 const CARD_TAG = "week-planner-card";
 const EDITOR_TAG = "week-planner-card-editor";
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+// Extra row that replaces the weekday on holidays (only with a holiday calendar).
+const HOLIDAY = "holiday";
+const ALL_DAYS = [...WEEKDAYS, HOLIDAY];
 const MINUTES_PER_DAY = 24 * 60;
 const DEFAULT_STEP_MINUTES = 15;
 const NEW_BLOCK_MINUTES = 60;
@@ -38,8 +41,8 @@ const COLOR_FIELD = "color: ";
 
 const TRANSLATIONS = {
     en: {
-        days_short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-        days_long: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        days_short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Hol"],
+        days_long: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Holiday"],
         on: "On",
         off: "Off",
         unknown: "Not set",
@@ -67,8 +70,8 @@ const TRANSLATIONS = {
         editor_color: "Color",
     },
     de: {
-        days_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
-        days_long: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
+        days_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So", "FT"],
+        days_long: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag", "Feiertag"],
         on: "An",
         off: "Aus",
         unknown: "Nicht gesetzt",
@@ -317,7 +320,7 @@ class WeekPlannerCard extends HTMLElement {
             return;
         }
         const days = {};
-        for (const day of WEEKDAYS) {
+        for (const day of ALL_DAYS) {
             days[day] = (schedule[day] || []).map((block) => ({
                 start: parseTime(block.from),
                 end: parseTime(block.to),
@@ -534,7 +537,7 @@ class WeekPlannerCard extends HTMLElement {
                             ${[0, 6, 12, 18, 24].map((hour) => `<span style="left:${(hour / 24) * 100}%">${hour}</span>`).join("")}
                         </div>
                     </div>
-                    ${WEEKDAYS.map((day, index) => this._renderDay(day, index)).join("")}
+                    ${this._days.map((day) => this._renderDay(day, ALL_DAYS.indexOf(day))).join("")}
                 </div>
                 ${this._error ? `<div class="error">${escapeHtml(this._error)}</div>` : ""}
                 <div class="hint">${escapeHtml(t("hint"))}</div>
@@ -609,6 +612,19 @@ class WeekPlannerCard extends HTMLElement {
         card.innerHTML = html;
     }
 
+    /** The rows shown: the weekdays, plus the holiday row if a calendar is set. */
+    get _days() {
+        return this._stateObj?.attributes?.holiday_calendar ? ALL_DAYS : WEEKDAYS;
+    }
+
+    /** Index of the row that applies today (the holiday row on holidays). */
+    _todayRow() {
+        if (this._stateObj?.attributes?.holiday_today) {
+            return ALL_DAYS.indexOf(HOLIDAY);
+        }
+        return todayIndex(new Date());
+    }
+
     _isOn() {
         return this._stateObj.state === "on";
     }
@@ -639,7 +655,7 @@ class WeekPlannerCard extends HTMLElement {
     _renderDay(day, dayIndex) {
         const t = (key) => translate(this._hass, key);
         const blocks = this._plan.days[day];
-        const isToday = dayIndex === todayIndex(new Date());
+        const isToday = dayIndex === this._todayRow();
         // Free parts of the bar get a light tint of the default value, so a
         // plan that is "on" by default does not look "off" between blocks.
         const defaultValue = this._scheduleType === "bool"
@@ -667,8 +683,8 @@ class WeekPlannerCard extends HTMLElement {
         }).join("");
 
         return `
-            <div class="row" data-row="${day}">
-                <div class="label ${isToday ? "today" : ""}">${escapeHtml(t("days_short")[dayIndex])}</div>
+            <div class="row ${day === HOLIDAY ? "holiday-row" : ""}" data-row="${day}">
+                <div class="label ${isToday ? "today" : ""}" title="${escapeHtml(t("days_long")[dayIndex])}">${escapeHtml(t("days_short")[dayIndex])}</div>
                 <div class="track" data-day="${day}" style="${gapStyle}">
                     ${blocksHtml}
                     ${isToday ? '<div class="now-line"></div>' : ""}
@@ -746,8 +762,9 @@ class WeekPlannerCard extends HTMLElement {
 
         const { day, index } = this._selection;
         const block = this._plan.days[day][index];
-        const dayIndex = WEEKDAYS.indexOf(day);
-        const copyChips = WEEKDAYS.map((target, targetIndex) => {
+        const dayIndex = ALL_DAYS.indexOf(day);
+        const copyChips = this._days.map((target) => {
+            const targetIndex = ALL_DAYS.indexOf(target);
             if (target === day) {
                 return "";
             }
@@ -1301,6 +1318,10 @@ const STYLE = `
         flex: none;
         font-size: 0.9em;
         color: var(--secondary-text-color);
+    }
+    /* The holiday row is set apart a little from the weekdays. */
+    .row.holiday-row {
+        margin-top: 12px;
     }
     .label.today {
         color: var(--primary-color);

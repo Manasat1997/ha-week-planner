@@ -47,7 +47,7 @@ from .schedule_logic import (
     KEY_FROM,
     KEY_TO,
     KEY_VALUE,
-    WEEKDAYS,
+    ALL_DAYS,
     ScheduleError,
 )
 
@@ -70,7 +70,7 @@ _BLOCK_SCHEMA = vol.Schema(
 SET_SCHEDULE_SCHEMA = cv.make_entity_service_schema(
     {
         vol.Optional(KEY_DEFAULT_VALUE): _VALUE,
-        **{vol.Optional(day): vol.Any(None, [_BLOCK_SCHEMA]) for day in WEEKDAYS},
+        **{vol.Optional(day): vol.Any(None, [_BLOCK_SCHEMA]) for day in ALL_DAYS},
     }
 )
 GET_SCHEDULE_SCHEMA = cv.make_entity_service_schema({})
@@ -85,7 +85,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         raw = {
             key: value
             for key, value in call.data.items()
-            if key in WEEKDAYS or key == KEY_DEFAULT_VALUE
+            if key in ALL_DAYS or key == KEY_DEFAULT_VALUE
         }
         for entity in await _async_get_target_entities(hass, call):
             try:

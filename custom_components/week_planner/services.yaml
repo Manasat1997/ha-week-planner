@@ -17,6 +17,7 @@ set_schedule:
         friday: *day_field
         saturday: *day_field
         sunday: *day_field
+        holiday: *day_field
 
 get_schedule:
     target:

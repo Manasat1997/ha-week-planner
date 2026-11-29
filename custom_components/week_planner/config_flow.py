@@ -10,9 +10,17 @@ from typing import Any
 
 import probatio as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_NAME
+from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -24,6 +32,7 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_DEVICE_CLASS,
+    CONF_HOLIDAY_CALENDAR,
     CONF_MAX,
     CONF_MIN,
     CONF_OPTIONS,
@@ -122,6 +131,12 @@ class WeekPlannerConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> WeekPlannerOptionsFlow:
+        """Settings that an admin may change later (holiday calendar)."""
+        return WeekPlannerOptionsFlow()
+
     def __init__(self) -> None:
         self._name = ""
         self._schedule_type = ""
@@ -186,4 +201,33 @@ class WeekPlannerConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(
             title=self._name,
             data={CONF_SCHEDULE_TYPE: self._schedule_type, **settings},
+        )
+
+
+class WeekPlannerOptionsFlow(OptionsFlowWithReload):
+    """Change the optional settings of a plan; the plan reloads afterwards."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the calendar whose events mark holidays (or none)."""
+        if user_input is not None:
+            # An emptied field removes the holiday row again.
+            calendar = user_input.get(CONF_HOLIDAY_CALENDAR)
+            return self.async_create_entry(
+                data={CONF_HOLIDAY_CALENDAR: calendar} if calendar else {}
+            )
+
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_HOLIDAY_CALENDAR): EntitySelector(
+                    EntitySelectorConfig(domain="calendar")
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, self.config_entry.options
+            ),
         )
