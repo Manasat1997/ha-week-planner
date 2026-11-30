@@ -34,6 +34,14 @@ const OPTION_COLORS = [
 const BOOL_PICKER_COLORS = { on: "#ffc107", off: "#78909c" };
 // Prefix of the color fields in the visual card editor.
 const COLOR_FIELD = "color: ";
+// Prefix of the fields for own names of "on" and "off" in the card editor.
+const LABEL_FIELD = "label: ";
+// A copied day lives in the browser's storage, so it can be pasted into any
+// other Week Planner card, also on another dashboard.
+const CLIPBOARD_KEY = "week_planner_clipboard";
+const CLIPBOARD_EVENT = "week-planner-clipboard";
+// Material Design "content-paste" icon.
+const PASTE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19,20H5V4H7V7H17V4H19M12,2A1,1 0 0,1 13,3A1,1 0 0,1 12,4A1,1 0 0,1 11,3A1,1 0 0,1 12,2M19,2H14.82C14.4,0.84 13.3,0 12,0C10.7,0 9.6,0.84 9.18,2H5A2,2 0 0,0 3,4V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V4A2,2 0 0,0 19,2Z"/></svg>';
 
 // --------------------------------------------------------------------------
 // Translations. The language follows the user's profile in Home Assistant.
@@ -60,6 +68,13 @@ const TRANSLATIONS = {
         copy_to: "Copy this day to:",
         copy_apply: "Copy",
         clear_day: "Clear day",
+        copy_clipboard: "Copy to clipboard",
+        clipboard: "Copied: {day}",
+        clipboard_paste: "Tap {icon} next to a day to paste.",
+        clipboard_unfit: "Does not fit this plan (different type or values).",
+        clipboard_clear: "Empty clipboard",
+        paste: "Paste",
+        editor_label: "Name for \"{state}\" (optional)",
         hint: "Tap a free spot to add a block. Drag blocks to move them, tap one to edit it. Tap a day name to copy or clear the whole day.",
         error_overlap: "This time overlaps another block.",
         error_order: "The start must be before the end.",
@@ -93,6 +108,13 @@ const TRANSLATIONS = {
         copy_to: "Diesen Tag kopieren nach:",
         copy_apply: "Kopieren",
         clear_day: "Tag leeren",
+        copy_clipboard: "In Zwischenablage",
+        clipboard: "Kopiert: {day}",
+        clipboard_paste: "Zum Einfügen {icon} neben einem Tag antippen.",
+        clipboard_unfit: "Passt nicht zu diesem Plan (anderer Typ oder andere Werte).",
+        clipboard_clear: "Zwischenablage leeren",
+        paste: "Einfügen",
+        editor_label: "Name für „{state}“ (optional)",
         hint: "Auf eine freie Stelle tippen fügt einen Abschnitt hinzu. Abschnitte zum Verschieben ziehen, zum Bearbeiten antippen. Auf den Tagesnamen tippen, um den ganzen Tag zu kopieren oder zu leeren.",
         error_overlap: "Diese Zeit überschneidet sich mit einem anderen Abschnitt.",
         error_order: "Der Beginn muss vor dem Ende liegen.",
@@ -210,6 +232,31 @@ function hexToRgb(hex) {
     return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
 }
 
+/** The copied day, or null. Storage can be blocked (private mode). */
+function readClipboard() {
+    try {
+        const raw = window.localStorage.getItem(CLIPBOARD_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (_ignored) {
+        return null;
+    }
+}
+
+function writeClipboard(value) {
+    try {
+        if (value) {
+            window.localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(value));
+        } else {
+            window.localStorage.removeItem(CLIPBOARD_KEY);
+        }
+    } catch (_ignored) {
+        // Without storage the clipboard only lives until the page reloads.
+    }
+    window.__weekPlannerClipboard = value;
+    // Let every Week Planner card on the page show or hide its paste buttons.
+    window.dispatchEvent(new CustomEvent(CLIPBOARD_EVENT));
+}
+
 /** Index of the current weekday with Monday = 0. */
 function todayIndex(date) {
     return (date.getDay() + 6) % 7;
@@ -305,11 +352,64 @@ class WeekPlannerCard extends HTMLElement {
     connectedCallback() {
         // Move the "now" line once a minute.
         this._clockTimer = setInterval(() => this._updateNowLine(), 60 * 1000);
+        // Copied days: from this page and from other browser tabs.
+        this._onClipboardChanged = () => this._render();
+        window.addEventListener(CLIPBOARD_EVENT, this._onClipboardChanged);
+        window.addEventListener("storage", this._onClipboardChanged);
     }
 
     disconnectedCallback() {
         clearInterval(this._clockTimer);
         this._clockTimer = null;
+        window.removeEventListener(CLIPBOARD_EVENT, this._onClipboardChanged);
+        window.removeEventListener("storage", this._onClipboardChanged);
+    }
+
+    _clipboard() {
+        return readClipboard() ?? window.__weekPlannerClipboard ?? null;
+    }
+
+    /**
+     * Can the copied day be pasted into this plan? Same type, and every value
+     * must be allowed here (range and step, or one of the options).
+     */
+    _clipboardFits(clip) {
+        if (!clip || clip.schedule_type !== this._scheduleType) {
+            return false;
+        }
+        const attributes = this._stateObj?.attributes || {};
+        return (clip.blocks || []).every((block) => {
+            if (this._scheduleType === "number") {
+                const value = Number(block.value);
+                const steps = (value - attributes.min) / attributes.step;
+                return value >= attributes.min - 1e-9 && value <= attributes.max + 1e-9
+                    && Math.abs(steps - Math.round(steps)) < 1e-6;
+            }
+            if (this._scheduleType === "select") {
+                return (attributes.options || []).includes(block.value);
+            }
+            return true;
+        });
+    }
+
+    _renderClipboard() {
+        const clip = this._clipboard();
+        if (!clip) {
+            return "";
+        }
+        const t = (key) => translate(this._hass, key);
+        const fits = this._clipboardFits(clip);
+        const detail = fits
+            ? escapeHtml(t("clipboard_paste")).replace("{icon}", PASTE_ICON)
+            : escapeHtml(t("clipboard_unfit"));
+        return `
+            <div class="clipboard ${fits ? "" : "unfit"}">
+                <div>
+                    <b>${escapeHtml(t("clipboard").replace("{day}", clip.label || ""))}</b>
+                    <div class="clipboard-detail">${detail}</div>
+                </div>
+                <button class="icon" data-action="clear-clipboard" aria-label="${escapeHtml(t("clipboard_clear"))}" title="${escapeHtml(t("clipboard_clear"))}">✕</button>
+            </div>`;
     }
 
     // ----- Plan handling -----
@@ -452,7 +552,9 @@ class WeekPlannerCard extends HTMLElement {
             return translate(this._hass, "unknown");
         }
         if (this._scheduleType === "bool") {
-            return translate(this._hass, value ? "on" : "off");
+            // Own names from the card configuration, e.g. "Comfort"/"Eco".
+            const own = this._config?.labels?.[value ? "on" : "off"];
+            return own ? String(own) : translate(this._hass, value ? "on" : "off");
         }
         if (this._scheduleType === "number") {
             const decimals = decimalsOf(attributes.step);
@@ -539,12 +641,14 @@ class WeekPlannerCard extends HTMLElement {
                     </div>
                 </div>
                 ${this._renderDefaultValue()}
+                ${this._renderClipboard()}
                 <div class="week">
                     <div class="row scale">
                         <div class="label"></div>
                         <div class="scale-track">
                             ${[0, 6, 12, 18, 24].map((hour) => `<span style="left:${(hour / 24) * 100}%">${hour}</span>`).join("")}
                         </div>
+                        ${this._clipboardFits(this._clipboard()) ? '<div class="paste-spacer"></div>' : ""}
                     </div>
                     ${this._days.map((day) => this._renderDay(day, ALL_DAYS.indexOf(day))).join("")}
                 </div>
@@ -700,6 +804,9 @@ class WeekPlannerCard extends HTMLElement {
                     ${isToday ? '<div class="now-line"></div>' : ""}
                     <div class="bubble" hidden></div>
                 </div>
+                ${this._clipboardFits(this._clipboard()) ? `
+                    <button class="icon paste" data-action="paste-day" data-day="${day}"
+                            aria-label="${escapeHtml(t("paste"))}" title="${escapeHtml(t("paste"))}: ${escapeHtml(t("days_long")[dayIndex])}">${PASTE_ICON}</button>` : ""}
             </div>`;
     }
 
@@ -817,6 +924,7 @@ class WeekPlannerCard extends HTMLElement {
                 <div class="chips">${copyChips}</div>
                 <div class="actions">
                     <button data-action="apply-copy" ${this._copyTargets.size ? "" : "disabled"}>${escapeHtml(t("copy_apply"))}</button>
+                    <button data-action="copy-clipboard">${escapeHtml(t("copy_clipboard"))}</button>
                     <button class="danger" data-action="clear-day" ${empty ? "disabled" : ""}>${escapeHtml(t("clear_day"))}</button>
                 </div>
             </div>`;
@@ -1092,6 +1200,36 @@ class WeekPlannerCard extends HTMLElement {
                 this._select(open ? null : { dayMenu: true, day });
                 break;
             }
+            case "copy-clipboard": {
+                const { day } = this._selection;
+                const title = this._config.title ?? this._stateObj.attributes.friendly_name ?? "";
+                const dayName = translate(this._hass, "days_long")[ALL_DAYS.indexOf(day)];
+                writeClipboard({
+                    schedule_type: this._scheduleType,
+                    blocks: this._blocksAsService(day),
+                    label: title ? `${dayName} (${title})` : dayName,
+                });
+                this._select(null);
+                break;
+            }
+            case "clear-clipboard":
+                writeClipboard(null);
+                break;
+            case "paste-day": {
+                const clip = this._clipboard();
+                const day = element.dataset.day;
+                if (!this._clipboardFits(clip)) {
+                    break;
+                }
+                this._plan.days[day] = clip.blocks.map((block) => ({
+                    start: parseTime(block.from),
+                    end: parseTime(block.to),
+                    value: block.value,
+                }));
+                this._select(null);
+                await this._saveDays([day]);
+                break;
+            }
             case "clear-day": {
                 const { day } = this._selection;
                 this._plan.days[day] = [];
@@ -1238,8 +1376,15 @@ class WeekPlannerCardEditor extends HTMLElement {
             { name: "entity", required: true, selector: { entity: { filter: { integration: DOMAIN } } } },
             { name: "title", selector: { text: {} } },
             { name: "step_minutes", selector: { number: { min: 5, max: 60, step: 5, mode: "box" } } },
+            ...this._labelKeys().map((key) => ({ name: `${LABEL_FIELD}${key}`, selector: { text: {} } })),
             ...this._colorKeys().map((key) => ({ name: `${COLOR_FIELD}${key}`, selector: { color_rgb: {} } })),
         ];
+    }
+
+    /** On/off plans can name their two states, e.g. "Comfort" and "Eco". */
+    _labelKeys() {
+        const attributes = this._hass.states[this._config.entity]?.attributes || {};
+        return attributes.schedule_type === "bool" ? ["on", "off"] : [];
     }
 
     /**
@@ -1266,6 +1411,10 @@ class WeekPlannerCardEditor extends HTMLElement {
     }
 
     _label(name) {
+        if (name.startsWith(LABEL_FIELD)) {
+            const key = name.slice(LABEL_FIELD.length);
+            return translate(this._hass, "editor_label").replace("{state}", translate(this._hass, key));
+        }
         if (name.startsWith(COLOR_FIELD)) {
             const key = name.slice(COLOR_FIELD.length);
             const text = key === "on" || key === "off" ? translate(this._hass, key) : key;
@@ -1278,6 +1427,10 @@ class WeekPlannerCardEditor extends HTMLElement {
     _formData() {
         const data = { ...this._config };
         delete data.colors;
+        delete data.labels;
+        this._labelKeys().forEach((key) => {
+            data[`${LABEL_FIELD}${key}`] = this._config.labels?.[key] ?? "";
+        });
         this._colorKeys().forEach((key, index) => {
             data[`${COLOR_FIELD}${key}`] = this._config.colors?.[key] ?? this._pickerDefault(key, index);
         });
@@ -1288,8 +1441,16 @@ class WeekPlannerCardEditor extends HTMLElement {
     _onFormChanged(value) {
         const config = {};
         const colors = { ...(this._config.colors || {}) };
+        const labels = {};
         const keys = this._colorKeys();
         for (const [name, fieldValue] of Object.entries(value)) {
+            if (name.startsWith(LABEL_FIELD)) {
+                const text = String(fieldValue ?? "").trim();
+                if (text) {
+                    labels[name.slice(LABEL_FIELD.length)] = text;
+                }
+                continue;
+            }
             if (!name.startsWith(COLOR_FIELD)) {
                 config[name] = fieldValue;
                 continue;
@@ -1300,6 +1461,9 @@ class WeekPlannerCardEditor extends HTMLElement {
                 continue;
             }
             colors[key] = fieldValue;
+        }
+        if (Object.keys(labels).length) {
+            config.labels = labels;
         }
         if (Object.keys(colors).length) {
             config.colors = colors;
@@ -1401,6 +1565,35 @@ const STYLE = `
         text-align: left;
         text-decoration: underline dotted;
         text-underline-offset: 3px;
+    }
+    .clipboard {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding: 6px 4px 6px 10px;
+        border: 1px dashed var(--primary-color);
+        border-radius: var(--wp-radius);
+        font-size: 0.85em;
+    }
+    .clipboard.unfit {
+        border-color: var(--divider-color);
+        color: var(--secondary-text-color);
+    }
+    .clipboard-detail {
+        color: var(--secondary-text-color);
+    }
+    .clipboard-detail svg {
+        vertical-align: middle;
+    }
+    .paste-spacer {
+        width: 32px;
+        flex: none;
+    }
+    button.icon.paste {
+        flex: none;
+        color: var(--primary-color);
     }
     button.day-button.selected {
         background: var(--secondary-background-color);
