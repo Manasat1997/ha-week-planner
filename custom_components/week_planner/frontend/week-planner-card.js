@@ -57,9 +57,10 @@ const TRANSLATIONS = {
         close: "Close",
         clear: "No default value",
         default_help: "Applies whenever no block is active. Without a default value the state is unknown there.",
-        copy_day: "Copy this day to …",
-        apply: "Apply",
-        hint: "Tap a free spot to add a block. Drag blocks to move them, tap one to edit it.",
+        copy_to: "Copy this day to:",
+        copy_apply: "Copy",
+        clear_day: "Clear day",
+        hint: "Tap a free spot to add a block. Drag blocks to move them, tap one to edit it. Tap a day name to copy or clear the whole day.",
         error_overlap: "This time overlaps another block.",
         error_order: "The start must be before the end.",
         error_entity: "Entity not found",
@@ -68,6 +69,9 @@ const TRANSLATIONS = {
         editor_title: "Title (optional)",
         editor_step: "Drag step in minutes",
         editor_color: "Color",
+        editor_holiday_on: "Holiday row: active with {calendar}.",
+        editor_holiday_off: "Holiday row: off.",
+        editor_holiday_where: "The holiday calendar belongs to the plan, not to the card: Settings → Devices & services → Helpers → (plan) → gear icon → Week Planner options.",
     },
     de: {
         days_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So", "FT"],
@@ -86,9 +90,10 @@ const TRANSLATIONS = {
         close: "Schließen",
         clear: "Kein Standardwert",
         default_help: "Gilt immer dann, wenn kein Abschnitt aktiv ist. Ohne Standardwert ist der Zustand dort unbekannt.",
-        copy_day: "Diesen Tag kopieren nach …",
-        apply: "Übernehmen",
-        hint: "Auf eine freie Stelle tippen fügt einen Abschnitt hinzu. Abschnitte zum Verschieben ziehen, zum Bearbeiten antippen.",
+        copy_to: "Diesen Tag kopieren nach:",
+        copy_apply: "Kopieren",
+        clear_day: "Tag leeren",
+        hint: "Auf eine freie Stelle tippen fügt einen Abschnitt hinzu. Abschnitte zum Verschieben ziehen, zum Bearbeiten antippen. Auf den Tagesnamen tippen, um den ganzen Tag zu kopieren oder zu leeren.",
         error_overlap: "Diese Zeit überschneidet sich mit einem anderen Abschnitt.",
         error_order: "Der Beginn muss vor dem Ende liegen.",
         error_entity: "Entität nicht gefunden",
@@ -97,6 +102,9 @@ const TRANSLATIONS = {
         editor_title: "Titel (optional)",
         editor_step: "Raster beim Ziehen in Minuten",
         editor_color: "Farbe",
+        editor_holiday_on: "Feiertagszeile: aktiv mit {calendar}.",
+        editor_holiday_off: "Feiertagszeile: aus.",
+        editor_holiday_where: "Der Feiertagskalender gehört zum Plan, nicht zur Karte: Einstellungen → Geräte & Dienste → Helfer → (Plan) → Zahnrad → Week Planner-Optionen.",
     },
 };
 
@@ -220,7 +228,8 @@ class WeekPlannerCard extends HTMLElement {
         this._stateObj = null;
         // Local working copy of the plan: { default_value, days: { monday: [{start, end, value}] } }
         this._plan = null;
-        // Selected element: { day, index } for a block, { isDefault: true } or null.
+        // Selected element: { day, index } for a block, { dayMenu: true, day }
+        // for a whole day, { isDefault: true } for the default value, or null.
         this._selection = null;
         this._copyTargets = new Set();
         this._showCopy = false;
@@ -262,7 +271,7 @@ class WeekPlannerCard extends HTMLElement {
         // or while a change is still waiting to be saved.
         if (stateObj !== this._stateObj || languageChanged) {
             this._stateObj = stateObj;
-            if (!this._gesture && !this._pendingSave) {
+            if (!this._gesture && !this._pendingSave && !this._isTyping()) {
                 this._loadPlanFromState();
                 this._renderIfChanged(languageChanged);
             }
@@ -331,7 +340,7 @@ class WeekPlannerCard extends HTMLElement {
         this._plan = { default_value: schedule.default_value ?? null, days };
 
         // Drop a selection that no longer exists.
-        if (this._selection && !this._selection.isDefault) {
+        if (this._selection && this._selection.index !== undefined) {
             const blocks = days[this._selection.day] || [];
             if (!blocks[this._selection.index]) {
                 this._selection = null;
@@ -684,7 +693,8 @@ class WeekPlannerCard extends HTMLElement {
 
         return `
             <div class="row ${day === HOLIDAY ? "holiday-row" : ""}" data-row="${day}">
-                <div class="label ${isToday ? "today" : ""}" title="${escapeHtml(t("days_long")[dayIndex])}">${escapeHtml(t("days_short")[dayIndex])}</div>
+                <button class="label day-button ${isToday ? "today" : ""} ${this._selection?.dayMenu && this._selection.day === day ? "selected" : ""}"
+                        data-action="day-menu" data-day="${day}" title="${escapeHtml(t("days_long")[dayIndex])}">${escapeHtml(t("days_short")[dayIndex])}</button>
                 <div class="track" data-day="${day}" style="${gapStyle}">
                     ${blocksHtml}
                     ${isToday ? '<div class="now-line"></div>' : ""}
@@ -760,18 +770,13 @@ class WeekPlannerCard extends HTMLElement {
                 </div>`;
         }
 
+        if (this._selection.dayMenu) {
+            return this._renderDayMenu(this._selection.day);
+        }
+
         const { day, index } = this._selection;
         const block = this._plan.days[day][index];
         const dayIndex = ALL_DAYS.indexOf(day);
-        const copyChips = this._days.map((target) => {
-            const targetIndex = ALL_DAYS.indexOf(target);
-            if (target === day) {
-                return "";
-            }
-            const active = this._copyTargets.has(target) ? "active" : "";
-            return `<button class="chip ${active}" data-action="toggle-copy" data-day="${target}">${escapeHtml(t("days_short")[targetIndex])}</button>`;
-        }).join("");
-
         return `
             <div class="editor">
                 ${this._renderEditorTitle(t("days_long")[dayIndex])}
@@ -786,13 +791,34 @@ class WeekPlannerCard extends HTMLElement {
                 ${this._renderValueControl(block.value)}
                 <div class="actions">
                     <button class="danger" data-action="delete">${escapeHtml(t("delete"))}</button>
-                    <button data-action="toggle-copy-panel">${escapeHtml(t("copy_day"))}</button>
                 </div>
-                ${this._showCopy ? `
-                    <div class="copy">
-                        <div class="chips">${copyChips}</div>
-                        <button data-action="apply-copy" ${this._copyTargets.size ? "" : "disabled"}>${escapeHtml(t("apply"))}</button>
-                    </div>` : ""}
+
+            </div>`;
+    }
+
+    /** Actions for a whole day: copy it to other days or clear it. */
+    _renderDayMenu(day) {
+        const t = (key) => translate(this._hass, key);
+        const dayIndex = ALL_DAYS.indexOf(day);
+        const copyChips = this._days.map((target) => {
+            const targetIndex = ALL_DAYS.indexOf(target);
+            if (target === day) {
+                return "";
+            }
+            const active = this._copyTargets.has(target) ? "active" : "";
+            return `<button class="chip ${active}" data-action="toggle-copy" data-day="${target}">${escapeHtml(t("days_short")[targetIndex])}</button>`;
+        }).join("");
+
+        const empty = this._plan.days[day].length === 0;
+        return `
+            <div class="editor">
+                ${this._renderEditorTitle(t("days_long")[dayIndex])}
+                <div class="section-label">${escapeHtml(t("copy_to"))}</div>
+                <div class="chips">${copyChips}</div>
+                <div class="actions">
+                    <button data-action="apply-copy" ${this._copyTargets.size ? "" : "disabled"}>${escapeHtml(t("copy_apply"))}</button>
+                    <button class="danger" data-action="clear-day" ${empty ? "disabled" : ""}>${escapeHtml(t("clear_day"))}</button>
+                </div>
             </div>`;
     }
 
@@ -828,8 +854,16 @@ class WeekPlannerCard extends HTMLElement {
         root.querySelectorAll("[data-action]").forEach((element) => {
             element.addEventListener("click", (event) => this._onAction(event, element));
         });
+        // Time inputs fire "change" for every typed digit (a "2" already
+        // means 02:00), so the time is only taken over on Enter or when the
+        // field is left.
         root.querySelectorAll('input[data-field="start"], input[data-field="end"]').forEach((input) => {
-            input.addEventListener("change", () => this._onTimeInput(input));
+            input.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") {
+                    input.blur();
+                }
+            });
+            input.addEventListener("blur", () => this._onTimeInput(input));
         });
         root.querySelectorAll('input[data-field="value"]').forEach((input) => {
             input.addEventListener("change", () => this._onValueInput(input));
@@ -1051,10 +1085,20 @@ class WeekPlannerCard extends HTMLElement {
                 await this._saveDays([day]);
                 break;
             }
-            case "toggle-copy-panel":
-                this._showCopy = !this._showCopy;
-                this._render();
+            case "day-menu": {
+                const day = element.dataset.day;
+                const open = this._selection?.dayMenu && this._selection.day === day;
+                // A second tap on the same day closes the menu again.
+                this._select(open ? null : { dayMenu: true, day });
                 break;
+            }
+            case "clear-day": {
+                const { day } = this._selection;
+                this._plan.days[day] = [];
+                this._render();
+                await this._saveDays([day]);
+                break;
+            }
             case "toggle-copy": {
                 const target = element.dataset.day;
                 if (this._copyTargets.has(target)) {
@@ -1099,8 +1143,17 @@ class WeekPlannerCard extends HTMLElement {
         this._setSelectedValue(Number(value.toFixed(decimalsOf(step))));
     }
 
+    /** True while the user types into a field of the editor. */
+    _isTyping() {
+        const active = this.shadowRoot?.activeElement;
+        return Boolean(active && active.tagName === "INPUT");
+    }
+
     async _onTimeInput(input) {
         if (!this._selection || this._selection.isDefault || !input.value) {
+            // Apply state updates that were held back while typing.
+            this._loadPlanFromState();
+            this._renderIfChanged();
             return;
         }
         const t = (key) => translate(this._hass, key);
@@ -1117,6 +1170,12 @@ class WeekPlannerCard extends HTMLElement {
             if (end === 0) {
                 end = MINUTES_PER_DAY;
             }
+        }
+
+        if (start === block.start && end === block.end) {
+            this._loadPlanFromState();
+            this._renderIfChanged();
+            return;
         }
 
         const range = this._freeRange(day, index);
@@ -1160,7 +1219,19 @@ class WeekPlannerCardEditor extends HTMLElement {
             this._form.computeLabel = (schema) => this._label(schema.name);
             this._form.addEventListener("value-changed", (event) => this._onFormChanged(event.detail.value));
             this.appendChild(this._form);
+            // Where the holiday row is switched on, people look here first.
+            this._holidayNote = document.createElement("p");
+            this._holidayNote.style.cssText = "margin: 12px 0 0; font-size: 0.85em; color: var(--secondary-text-color);";
+            this.appendChild(this._holidayNote);
         }
+        const calendar = this._hass.states[this._config.entity]?.attributes?.holiday_calendar;
+        const calendarName = calendar
+            ? (this._hass.states[calendar]?.attributes?.friendly_name || calendar)
+            : "";
+        const status = calendar
+            ? translate(this._hass, "editor_holiday_on").replace("{calendar}", calendarName)
+            : translate(this._hass, "editor_holiday_off");
+        this._holidayNote.textContent = `${status} ${translate(this._hass, "editor_holiday_where")}`;
         this._form.hass = this._hass;
         this._form.data = this._formData();
         this._form.schema = [
@@ -1317,6 +1388,27 @@ const STYLE = `
         width: 2.4em;
         flex: none;
         font-size: 0.9em;
+        color: var(--secondary-text-color);
+    }
+    /* Day names are buttons: a tap opens the actions for the whole day. */
+    button.day-button {
+        min-height: 0;
+        height: var(--wp-track-height);
+        padding: 0 2px;
+        border: none;
+        border-radius: var(--wp-radius);
+        background: none;
+        text-align: left;
+        text-decoration: underline dotted;
+        text-underline-offset: 3px;
+    }
+    button.day-button.selected {
+        background: var(--secondary-background-color);
+        color: var(--primary-text-color);
+    }
+    .section-label {
+        margin-bottom: 6px;
+        font-size: 0.85em;
         color: var(--secondary-text-color);
     }
     /* The holiday row is set apart a little from the weekdays. */

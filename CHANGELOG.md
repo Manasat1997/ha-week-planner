@@ -4,6 +4,34 @@ All notable changes of Week Planner. The section of a version is used as the
 text of its GitHub release, which the Marketplace (HACS) shows as
 "What's changed".
 
+## [0.3.1] - 2026-11-30
+
+### Changed
+
+- **Copying a day moved to the day name.** *Copy this day to …* used to sit
+  in the panel of a single block, although it copies the whole day, and it
+  was only reachable by tapping a block. Now a tap on a day name (Mo, Di, …,
+  FT) opens a small panel for the whole day: pick the target days and tap
+  *Copy*. The same panel has **Clear day**, which removes all blocks of that
+  day at once. A second tap on the day name closes the panel. The day names
+  are underlined with dots to show that they can be tapped.
+- The block panel now only contains what belongs to the block: times,
+  value and *Delete*.
+
+- **The card editor explains where the holiday row is switched on.** It
+  shows whether the plan has a holiday calendar and the way to the setting:
+  *Settings → Devices & services → Helpers → (plan) → gear icon → Week
+  Planner options*. The calendar belongs to the plan and not to the card, so
+  automations see the holidays as well.
+
+### Fixed
+
+- **Typing a time no longer jumps ahead.** The *From* and *To* fields took
+  over every typed digit right away, so typing "2" for 22:00 first set
+  02:00 and collided with other blocks. The time is now only taken over when
+  you press Enter or leave the field. Updates from Home Assistant also no
+  longer overwrite a field while you are typing in it.
+
 ## [0.3.0] - 2026-11-29
 
 ### New
