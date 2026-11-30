@@ -4,6 +4,16 @@ All notable changes of Week Planner. The section of a version is used as the
 text of its GitHub release, which the Marketplace (HACS) shows as
 "What's changed".
 
+## [0.3.1] - 2026-11-30
+
+### Changed
+
+- **The card editor explains where the holiday row is switched on.** It
+  shows whether the plan has a holiday calendar and the way to the setting:
+  *Settings → Devices & services → Helpers → (plan) → gear icon → Week
+  Planner options*. The calendar belongs to the plan and not to the card, so
+  automations see the holidays as well.
+
 ## [0.3.0] - 2026-11-29
 
 ### New

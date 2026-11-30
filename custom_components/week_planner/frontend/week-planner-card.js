@@ -68,6 +68,9 @@ const TRANSLATIONS = {
         editor_title: "Title (optional)",
         editor_step: "Drag step in minutes",
         editor_color: "Color",
+        editor_holiday_on: "Holiday row: active with {calendar}.",
+        editor_holiday_off: "Holiday row: off.",
+        editor_holiday_where: "The holiday calendar belongs to the plan, not to the card: Settings → Devices & services → Helpers → (plan) → gear icon → Week Planner options.",
     },
     de: {
         days_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So", "FT"],
@@ -97,6 +100,9 @@ const TRANSLATIONS = {
         editor_title: "Titel (optional)",
         editor_step: "Raster beim Ziehen in Minuten",
         editor_color: "Farbe",
+        editor_holiday_on: "Feiertagszeile: aktiv mit {calendar}.",
+        editor_holiday_off: "Feiertagszeile: aus.",
+        editor_holiday_where: "Der Feiertagskalender gehört zum Plan, nicht zur Karte: Einstellungen → Geräte & Dienste → Helfer → (Plan) → Zahnrad → Week Planner-Optionen.",
     },
 };
 
@@ -1160,7 +1166,19 @@ class WeekPlannerCardEditor extends HTMLElement {
             this._form.computeLabel = (schema) => this._label(schema.name);
             this._form.addEventListener("value-changed", (event) => this._onFormChanged(event.detail.value));
             this.appendChild(this._form);
+            // Where the holiday row is switched on, people look here first.
+            this._holidayNote = document.createElement("p");
+            this._holidayNote.style.cssText = "margin: 12px 0 0; font-size: 0.85em; color: var(--secondary-text-color);";
+            this.appendChild(this._holidayNote);
         }
+        const calendar = this._hass.states[this._config.entity]?.attributes?.holiday_calendar;
+        const calendarName = calendar
+            ? (this._hass.states[calendar]?.attributes?.friendly_name || calendar)
+            : "";
+        const status = calendar
+            ? translate(this._hass, "editor_holiday_on").replace("{calendar}", calendarName)
+            : translate(this._hass, "editor_holiday_off");
+        this._holidayNote.textContent = `${status} ${translate(this._hass, "editor_holiday_where")}`;
         this._form.hass = this._hass;
         this._form.data = this._formData();
         this._form.schema = [
