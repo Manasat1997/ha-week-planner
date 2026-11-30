@@ -268,7 +268,7 @@ class WeekPlannerCard extends HTMLElement {
         // or while a change is still waiting to be saved.
         if (stateObj !== this._stateObj || languageChanged) {
             this._stateObj = stateObj;
-            if (!this._gesture && !this._pendingSave) {
+            if (!this._gesture && !this._pendingSave && !this._isTyping()) {
                 this._loadPlanFromState();
                 this._renderIfChanged(languageChanged);
             }
@@ -834,8 +834,16 @@ class WeekPlannerCard extends HTMLElement {
         root.querySelectorAll("[data-action]").forEach((element) => {
             element.addEventListener("click", (event) => this._onAction(event, element));
         });
+        // Time inputs fire "change" for every typed digit (a "2" already
+        // means 02:00), so the time is only taken over on Enter or when the
+        // field is left.
         root.querySelectorAll('input[data-field="start"], input[data-field="end"]').forEach((input) => {
-            input.addEventListener("change", () => this._onTimeInput(input));
+            input.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") {
+                    input.blur();
+                }
+            });
+            input.addEventListener("blur", () => this._onTimeInput(input));
         });
         root.querySelectorAll('input[data-field="value"]').forEach((input) => {
             input.addEventListener("change", () => this._onValueInput(input));
@@ -1105,8 +1113,17 @@ class WeekPlannerCard extends HTMLElement {
         this._setSelectedValue(Number(value.toFixed(decimalsOf(step))));
     }
 
+    /** True while the user types into a field of the editor. */
+    _isTyping() {
+        const active = this.shadowRoot?.activeElement;
+        return Boolean(active && active.tagName === "INPUT");
+    }
+
     async _onTimeInput(input) {
         if (!this._selection || this._selection.isDefault || !input.value) {
+            // Apply state updates that were held back while typing.
+            this._loadPlanFromState();
+            this._renderIfChanged();
             return;
         }
         const t = (key) => translate(this._hass, key);
@@ -1123,6 +1140,12 @@ class WeekPlannerCard extends HTMLElement {
             if (end === 0) {
                 end = MINUTES_PER_DAY;
             }
+        }
+
+        if (start === block.start && end === block.end) {
+            this._loadPlanFromState();
+            this._renderIfChanged();
+            return;
         }
 
         const range = this._freeRange(day, index);
