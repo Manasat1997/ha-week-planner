@@ -20,6 +20,13 @@ CONF_MAX = "max"
 CONF_STEP = "step"
 CONF_OPTIONS = "options"
 
+# Options (changeable later by an admin).
+CONF_HOLIDAY_CALENDAR = "holiday_calendar"
+
+# How many days of holidays are read ahead. next_event looks at most 8 days
+# ahead, one more covers the end of that range.
+HOLIDAY_LOOKAHEAD_DAYS = 9
+
 # Device classes offered for numeric schedules. Kept short on purpose,
 # every one of them makes sense as a planned target value.
 NUMBER_DEVICE_CLASSES = (
@@ -37,6 +44,9 @@ ATTR_SCHEDULE_TYPE = "schedule_type"
 ATTR_MIN = "min"
 ATTR_MAX = "max"
 ATTR_STEP = "step"
+ATTR_HOLIDAY_CALENDAR = "holiday_calendar"
+ATTR_HOLIDAY_TODAY = "holiday_today"
+ATTR_HOLIDAYS = "holidays"
 
 # Actions (services).
 SERVICE_SET_SCHEDULE = "set_schedule"

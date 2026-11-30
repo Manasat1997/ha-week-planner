@@ -99,6 +99,10 @@
                 "sunday": {
                     "name": "Sunday",
                     "description": "List of time blocks with from, to (HH:MM, 24:00 allowed as end) and value. On/off plans: value on or off, without value a block is on. An empty list clears the day."
+                },
+                "holiday": {
+                    "name": "Holiday",
+                    "description": "Time blocks that apply on holidays instead of the weekday (needs a holiday calendar in the plan settings). Same format as the weekdays."
                 }
             }
         },
@@ -140,6 +144,20 @@
         },
         "invalid_option": {
             "message": "\"{value}\" is not one of the options: {options}."
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Plan settings",
+                "description": "Optional. With a holiday calendar the card gets an extra row for holidays: on every day with an event in this calendar it applies instead of the weekday. The Holiday integration provides such a calendar for your country and region; your own calendar (e.g. vacation) works too.",
+                "data": {
+                    "holiday_calendar": "Holiday calendar"
+                },
+                "data_description": {
+                    "holiday_calendar": "Leave empty to use the weekdays only."
+                }
+            }
         }
     }
 }

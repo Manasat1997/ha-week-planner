@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .const import (
+    CONF_HOLIDAY_CALENDAR,
     CONF_MAX,
     CONF_MIN,
     CONF_OPTIONS,
@@ -83,6 +84,11 @@ class Planner:
         new_schedule = parse_schedule(raw, self.spec, self.schedule)
         await self._store.async_save(new_schedule.as_dict(self.spec))
         self.schedule = new_schedule
+
+    @property
+    def holiday_calendar(self) -> str | None:
+        """Calendar whose events mark holidays, set by an admin (optional)."""
+        return self.entry.options.get(CONF_HOLIDAY_CALENDAR) or None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the plan in the format of the ``set_schedule`` action."""

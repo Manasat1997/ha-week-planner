@@ -99,6 +99,10 @@
                 "sunday": {
                     "name": "Sonntag",
                     "description": "Liste von Zeitabschnitten mit from, to (HH:MM, 24:00 als Ende erlaubt) und value. Ein/Aus-Pläne: value on oder off, ohne value ist ein Abschnitt an. Eine leere Liste leert den Tag."
+                },
+                "holiday": {
+                    "name": "Feiertag",
+                    "description": "Zeitabschnitte, die an Feiertagen statt des Wochentags gelten (dafür muss in den Plan-Einstellungen ein Feiertagskalender gewählt sein). Gleiches Format wie die Wochentage."
                 }
             }
         },
@@ -140,6 +144,20 @@
         },
         "invalid_option": {
             "message": "„{value}“ ist keine der Optionen: {options}."
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Plan-Einstellungen",
+                "description": "Optional. Mit einem Feiertagskalender bekommt die Karte eine zusätzliche Zeile für Feiertage: An jedem Tag mit einem Termin in diesem Kalender gilt sie statt des Wochentags. Die Integration „Feiertage“ (Holiday) liefert so einen Kalender für Land und Bundesland, ein eigener Kalender (z. B. Urlaub) geht auch.",
+                "data": {
+                    "holiday_calendar": "Feiertagskalender"
+                },
+                "data_description": {
+                    "holiday_calendar": "Leer lassen, dann gelten nur die Wochentage."
+                }
+            }
         }
     }
 }

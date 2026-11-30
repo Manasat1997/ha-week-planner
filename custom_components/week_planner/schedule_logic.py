@@ -9,13 +9,15 @@ Terms used throughout the integration:
 * A *block* is one time range on one weekday with one value.
 * The *default value* applies to every minute that is not covered by a block.
 * Times are stored as minutes since midnight (0 ... 1440, where 1440 = 24:00).
+* The optional *holiday* day replaces the weekday on every date that is a
+  holiday. Which dates are holidays is passed in by the caller.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 import math
 from typing import Any
 
@@ -28,6 +30,10 @@ WEEKDAYS: tuple[str, ...] = (
     "saturday",
     "sunday",
 )
+
+# Extra "day" that applies on holidays instead of the weekday.
+HOLIDAY = "holiday"
+ALL_DAYS: tuple[str, ...] = (*WEEKDAYS, HOLIDAY)
 
 MINUTES_PER_DAY = 24 * 60
 
@@ -201,13 +207,13 @@ class WeekSchedule:
     """A complete week plan."""
 
     days: Mapping[str, tuple[Block, ...]] = field(
-        default_factory=lambda: {day: () for day in WEEKDAYS}
+        default_factory=lambda: {day: () for day in ALL_DAYS}
     )
     default_value: Any = None
 
-    def value_at(self, weekday: int, minute: int, spec: ValueSpec) -> Any:
-        """Return the value at a weekday (0 = Monday) and minute of day."""
-        for block in self.days.get(WEEKDAYS[weekday], ()):
+    def value_at(self, day: str, minute: int, spec: ValueSpec) -> Any:
+        """Return the value on a day ("monday" ... "holiday") at a minute."""
+        for block in self.days.get(day, ()):
             if block.start <= minute < block.end:
                 return block.value
         if self.default_value is None:
@@ -217,7 +223,7 @@ class WeekSchedule:
     def as_dict(self, spec: ValueSpec) -> dict[str, Any]:
         """Serialise to the same format the ``set_schedule`` action accepts."""
         result: dict[str, Any] = {KEY_DEFAULT_VALUE: self.default_value}
-        for day in WEEKDAYS:
+        for day in ALL_DAYS:
             result[day] = [
                 _block_as_dict(block, spec) for block in self.days.get(day, ())
             ]
@@ -271,7 +277,7 @@ def parse_schedule(
     """
     base = base or WeekSchedule()
     days = dict(base.days)
-    for day in WEEKDAYS:
+    for day in ALL_DAYS:
         if day in raw:
             days[day] = parse_day(raw[day] or [], spec)
 
@@ -296,7 +302,7 @@ def load_schedule(raw: Mapping[str, Any] | None, spec: ValueSpec) -> tuple[WeekS
 
     problems: list[str] = []
     days: dict[str, tuple[Block, ...]] = {}
-    for day in WEEKDAYS:
+    for day in ALL_DAYS:
         try:
             days[day] = parse_day(raw.get(day) or [], spec)
         except ScheduleError as err:
@@ -322,13 +328,31 @@ def _minute_of_day(moment: datetime) -> int:
     return moment.hour * 60 + moment.minute
 
 
-def current_value(schedule: WeekSchedule, spec: ValueSpec, now: datetime) -> Any:
+def day_key(day: date, holidays: Collection[date] = ()) -> str:
+    """Return which part of the plan applies on a date.
+
+    On a holiday the holiday blocks replace those of the weekday.
+    """
+    if day in holidays:
+        return HOLIDAY
+    return WEEKDAYS[day.weekday()]
+
+
+def current_value(
+    schedule: WeekSchedule,
+    spec: ValueSpec,
+    now: datetime,
+    holidays: Collection[date] = (),
+) -> Any:
     """Return the value that applies at ``now`` (local, timezone aware)."""
-    return schedule.value_at(now.weekday(), _minute_of_day(now), spec)
+    return schedule.value_at(day_key(now.date(), holidays), _minute_of_day(now), spec)
 
 
 def next_change(
-    schedule: WeekSchedule, spec: ValueSpec, now: datetime
+    schedule: WeekSchedule,
+    spec: ValueSpec,
+    now: datetime,
+    holidays: Collection[date] = (),
 ) -> tuple[datetime | None, Any]:
     """Return the moment of the next *real* value change and the new value.
 
@@ -339,18 +363,18 @@ def next_change(
 
     ``now`` must be a timezone aware local datetime. Candidate moments are
     built from the local wall clock, like the native helper does, so daylight
-    saving time is handled by the time zone.
+    saving time is handled by the time zone. ``holidays`` are the local dates
+    on which the holiday blocks apply instead of the weekday.
     """
-    value_now = current_value(schedule, spec, now)
+    value_now = current_value(schedule, spec, now, holidays)
 
     # Searching 8 days covers the same weekday of next week as well.
     for day_offset in range(8):
         day = now.date() + timedelta(days=day_offset)
-        weekday_name = WEEKDAYS[day.weekday()]
 
         # Every block edge is a candidate, midnight is always one as well.
         candidates = {0}
-        for block in schedule.days.get(weekday_name, ()):
+        for block in schedule.days.get(day_key(day, holidays), ()):
             candidates.add(block.start)
             candidates.add(block.end)
 
@@ -366,7 +390,7 @@ def next_change(
                 )
             if moment <= now:
                 continue
-            value_then = current_value(schedule, spec, moment)
+            value_then = current_value(schedule, spec, moment, holidays)
             if value_then != value_now:
                 return moment, value_then
 
