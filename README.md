@@ -98,8 +98,9 @@ a scale from blue (minimum) to red (maximum).
 - Tap a free spot on a bar to add a one-hour block.
 - Drag a block to move it. Tap it to select it: small round grips appear on
   its ends for changing start and end, and a panel opens over the other days
-  with exact times, the value, *Delete* and *Copy this day to …*. The card
-  keeps its size.
+  with exact times, the value and *Delete*. The card keeps its size.
+- Tap a day name (Mon, Tue, …) to copy the whole day to other days or to
+  clear it.
 - The default value (used outside of the blocks) is shown above the bars, tap
   it to change it.
 - Number values can be typed (comma or dot) or changed with − and +.

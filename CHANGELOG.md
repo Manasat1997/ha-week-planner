@@ -8,6 +8,16 @@ text of its GitHub release, which the Marketplace (HACS) shows as
 
 ### Changed
 
+- **Copying a day moved to the day name.** *Copy this day to …* used to sit
+  in the panel of a single block, although it copies the whole day, and it
+  was only reachable by tapping a block. Now a tap on a day name (Mo, Di, …,
+  FT) opens a small panel for the whole day: pick the target days and tap
+  *Copy*. The same panel has **Clear day**, which removes all blocks of that
+  day at once. A second tap on the day name closes the panel. The day names
+  are underlined with dots to show that they can be tapped.
+- The block panel now only contains what belongs to the block: times,
+  value and *Delete*.
+
 - **The card editor explains where the holiday row is switched on.** It
   shows whether the plan has a holiday calendar and the way to the setting:
   *Settings → Devices & services → Helpers → (plan) → gear icon → Week
