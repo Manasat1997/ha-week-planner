@@ -4,6 +4,36 @@ All notable changes of Week Planner. The section of a version is used as the
 text of its GitHub release, which the Marketplace (HACS) shows as
 "What's changed".
 
+## [0.4.0] - 2026-11-30
+
+### New
+
+- **Own names for "on" and "off".** On/off plans can show their two states
+  with your own words, for example *Comfort* and *Eco* for a heating plan.
+  The names belong to the card, so the same plan can be called differently
+  on different dashboards. Set them in the visual card editor
+  (*Name for "On"* / *Name for "Off"*) or in YAML:
+  ```yaml
+  labels:
+      "on": Comfort
+      "off": Eco
+  ```
+  The names are used everywhere in the card: status line, default value,
+  blocks and the on/off buttons. The entity itself stays `on`/`off`, so
+  automations and blueprints keep working.
+- **Copy a day to the clipboard and paste it into another plan.** In the
+  day panel (tap a day name) the new button *Copy to clipboard* keeps the
+  day. Every Week Planner card that the day fits into then shows a paste
+  button next to each day, also on other dashboards and in other browser
+  tabs. A tap replaces that day with the copied one. A bar at the top shows
+  what is copied; ✕ empties the clipboard.
+  - A day only fits into a plan of the same type. For number plans every
+    value must be within the plan's range and step, for selection plans
+    every value must be one of its options. Otherwise the card says that the
+    copied day does not fit, and no paste buttons appear.
+  - The clipboard is stored in the browser (per device), not in Home
+    Assistant.
+
 ## [0.3.1] - 2026-11-30
 
 ### Changed

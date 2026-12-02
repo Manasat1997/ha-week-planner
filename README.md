@@ -92,15 +92,25 @@ colors:                # optional, on/off and selection plans
     # selection plans: one key per option, e.g. closed: [33, 33, 33]
 ```
 
-Colors can also be picked in the visual card editor. Number plans always use
+On/off plans can show their states with own names, e.g. for heating:
+
+```yaml
+labels:
+    "on": Comfort
+    "off": Eco
+```
+
+Colors and names can also be set in the visual card editor. Number plans always use
 a scale from blue (minimum) to red (maximum).
 
 - Tap a free spot on a bar to add a one-hour block.
 - Drag a block to move it. Tap it to select it: small round grips appear on
   its ends for changing start and end, and a panel opens over the other days
   with exact times, the value and *Delete*. The card keeps its size.
-- Tap a day name (Mon, Tue, …) to copy the whole day to other days or to
-  clear it.
+- Tap a day name (Mon, Tue, …) to copy the whole day to other days, to copy
+  it to the clipboard or to clear it. While a day is in the clipboard, every
+  card it fits into (same type, allowed values) shows a paste button next to
+  each day, also on other dashboards.
 - The default value (used outside of the blocks) is shown above the bars, tap
   it to change it.
 - Number values can be typed (comma or dot) or changed with − and +.
