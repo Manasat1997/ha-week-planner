@@ -1,0 +1,169 @@
+# Status of the Home Assistant Integration Quality Scale rules.
+# Rules: https://developers.home-assistant.io/docs/core/integration-quality-scale/rules
+# Target level: Bronze plus the Silver rules action-exceptions,
+# entity-unavailable, log-when-unavailable, parallel-updates,
+# config-entry-unloading and reauthentication-flow.
+#
+# Week Planner is a local helper: it has no device, no cloud service, no
+# login and no external library. Rules about connections, credentials and
+# devices are therefore exempt where they cannot apply.
+rules:
+    # Bronze
+    action-setup:
+        status: done
+        comment: set_schedule and get_schedule are registered in async_setup.
+    appropriate-polling:
+        status: exempt
+        comment: >
+            Nothing is polled (should_poll is False). Each entity sets a timer
+            to its next value change.
+    brands:
+        status: done
+        comment: Icon shipped in custom_components/week_planner/brand/.
+    common-modules:
+        status: done
+        comment: >
+            The base entity lives in entity.py. There is no coordinator
+            because there is no data source to fetch from.
+    config-flow:
+        status: done
+        comment: Name, type and value range are asked in the UI, with data_description.
+    config-flow-test-coverage:
+        status: done
+        comment: All steps, every form error and the options flow are tested (100 %).
+    dependency-transparency:
+        status: done
+        comment: No requirements.
+    docs-actions:
+        status: done
+        comment: README, section "Actions".
+    docs-conditions:
+        status: exempt
+        comment: The integration provides no conditions of its own.
+    docs-high-level-description: done
+    docs-installation-instructions: done
+    docs-removal-instructions:
+        status: done
+        comment: README, section "Removal".
+    docs-triggers:
+        status: exempt
+        comment: The integration provides no triggers of its own.
+    entity-event-setup:
+        status: done
+        comment: >
+            Calendar and midnight listeners are added in async_added_to_hass
+            with async_on_remove; the value-change timer is cancelled in
+            async_will_remove_from_hass.
+    entity-unique-id:
+        status: done
+        comment: The config entry id (one entity per plan).
+    has-entity-name:
+        status: done
+        comment: >
+            has_entity_name is True and the name is the plan title. There is no
+            device, so the friendly name is exactly the title.
+    runtime-data:
+        status: done
+        comment: The Planner object is stored in entry.runtime_data.
+    test-before-configure:
+        status: exempt
+        comment: No device or service to connect to; the plan is calculated locally.
+    test-before-setup:
+        status: exempt
+        comment: >
+            No connection to test. Only the local plan file is loaded; invalid
+            parts are dropped with a warning instead of failing the setup.
+    unique-config-entry:
+        status: exempt
+        comment: >
+            Helper integration: every entry is a separate, independent plan on
+            purpose, like the built-in helpers. There is nothing that could be
+            set up twice.
+
+    # Silver
+    action-exceptions:
+        status: done
+        comment: >
+            Invalid plans raise ServiceValidationError, missing targets too,
+            missing permissions raise Unauthorized and a failed save raises a
+            translated HomeAssistantError. All targets are validated before any
+            plan is saved, so an error never leaves targets half changed.
+    config-entry-unloading:
+        status: done
+        comment: async_unload_entry unloads both platforms; unload and reload are tested.
+    docs-configuration-parameters:
+        status: done
+        comment: The only option (holiday calendar) is described in README, section "Holidays".
+    docs-installation-parameters:
+        status: done
+        comment: README, section "Create a plan".
+    entity-unavailable:
+        status: exempt
+        comment: >
+            There is no device or service that can fail; the plan is always
+            known. The only external input is the optional holiday calendar.
+            If it cannot be read, the weekdays apply on purpose: unavailable
+            entities would stop heating automations for no reason.
+    integration-owner:
+        status: done
+        comment: codeowners in manifest.json.
+    log-when-unavailable:
+        status: done
+        comment: >
+            Applied to the holiday calendar: a read failure is logged once as a
+            warning and the recovery once as info, no log spam. While Home
+            Assistant is still starting, a missing calendar is only logged at
+            debug level.
+    parallel-updates:
+        status: done
+        comment: PARALLEL_UPDATES = 0 in both platforms, the entities are never polled.
+    reauthentication-flow:
+        status: exempt
+        comment: The integration uses no login or credentials.
+    test-coverage:
+        status: todo
+        comment: >
+            About 96 % overall, but entity.py and __init__.py are at 93 %. Not a
+            goal for now; tests cover what is useful.
+
+    # Gold (not reviewed yet)
+    devices: todo
+    diagnostics: todo
+    discovery:
+        status: exempt
+        comment: Nothing to discover, plans are created by an admin.
+    discovery-update-info:
+        status: exempt
+        comment: Nothing to discover.
+    docs-data-update: todo
+    docs-examples: todo
+    docs-known-limitations: todo
+    docs-supported-devices:
+        status: exempt
+        comment: No devices.
+    docs-supported-functions: todo
+    docs-troubleshooting: todo
+    docs-use-cases: todo
+    dynamic-devices:
+        status: exempt
+        comment: No devices.
+    entity-category: todo
+    entity-device-class: todo
+    entity-disabled-by-default: todo
+    entity-translations: todo
+    exception-translations: todo
+    icon-translations: todo
+    reconfiguration-flow: todo
+    repair-issues: todo
+    stale-devices:
+        status: exempt
+        comment: No devices.
+
+    # Platinum (not reviewed yet)
+    async-dependency:
+        status: exempt
+        comment: No external library.
+    inject-websession:
+        status: exempt
+        comment: No external library and no HTTP requests.
+    strict-typing: todo

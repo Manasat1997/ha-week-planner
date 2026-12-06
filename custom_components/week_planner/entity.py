@@ -33,7 +33,13 @@ from .const import (
     HOLIDAY_LOOKAHEAD_DAYS,
 )
 from .planner import Planner
-from .schedule_logic import TYPE_BOOL, TYPE_NUMBER, current_value, next_change
+from .schedule_logic import (
+    TYPE_BOOL,
+    TYPE_NUMBER,
+    WeekSchedule,
+    current_value,
+    next_change,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +90,10 @@ class WeekPlannerEntity(Entity):
 
     _attr_should_poll = False
 
+    # The name is the plan's title. There is no device, so the friendly name
+    # stays exactly the title (has_entity_name only adds a device prefix).
+    _attr_has_entity_name = True
+
     # The plan itself and the static value range are useful for the card but
     # would only bloat the recorder database.
     _unrecorded_attributes = frozenset(
@@ -106,6 +116,9 @@ class WeekPlannerEntity(Entity):
         self._unsub_timer: Callable[[], None] | None = None
         # Upcoming holidays (local dates) from the holiday calendar, if any.
         self._holidays: set[date] = set()
+        # True while the holiday calendar cannot be read, so that a failure
+        # and the recovery are each logged only once.
+        self._calendar_unreadable = False
 
     async def async_added_to_hass(self) -> None:
         """Register the entity for the actions and calculate the first state."""
@@ -154,11 +167,39 @@ class WeekPlannerEntity(Entity):
                 return_response=True,
             )
         except HomeAssistantError as err:
-            _LOGGER.debug("Holiday calendar %s not readable yet: %s", calendar, err)
             self._holidays = set()
+            self._log_calendar_unreadable(calendar, err)
             return
         events = (response or {}).get(calendar, {}).get("events", [])
         self._holidays = holiday_dates(events)
+        if self._calendar_unreadable:
+            self._calendar_unreadable = False
+            _LOGGER.info(
+                "Holiday calendar %s of '%s' is readable again, holidays apply again",
+                calendar,
+                self.planner.entry.title,
+            )
+
+    def _log_calendar_unreadable(self, calendar: str, err: HomeAssistantError) -> None:
+        """Log once that the holiday calendar cannot be read.
+
+        While Home Assistant is still starting, the calendar is usually just
+        not loaded yet; that is only a debug message. The calendar changes its
+        state once it is loaded, which triggers another attempt.
+        """
+        if not self.hass.is_running:
+            _LOGGER.debug("Holiday calendar %s not loaded yet: %s", calendar, err)
+            return
+        if self._calendar_unreadable:
+            return
+        self._calendar_unreadable = True
+        _LOGGER.warning(
+            "Holiday calendar %s of '%s' cannot be read, the weekdays apply "
+            "until it is back: %s",
+            calendar,
+            self.planner.entry.title,
+            err,
+        )
 
     async def _async_calendar_changed(self, _event: Event[EventStateChangedData]) -> None:
         await self._async_update_holidays()
@@ -168,9 +209,12 @@ class WeekPlannerEntity(Entity):
         await self._async_update_holidays()
         self._refresh()
 
-    async def async_set_schedule(self, raw: dict[str, Any]) -> None:
-        """Change the plan (called by the ``set_schedule`` action)."""
-        await self.planner.async_update(raw)
+    async def async_apply_schedule(self, schedule: WeekSchedule) -> None:
+        """Save a validated plan and update the state.
+
+        Called by the ``set_schedule`` action after all targets were checked.
+        """
+        await self.planner.async_save(schedule)
         self._refresh()
 
     def _cancel_timer(self) -> None:

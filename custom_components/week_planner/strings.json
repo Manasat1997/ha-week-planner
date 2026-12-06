@@ -10,6 +10,7 @@
                     "schedule_type": "Type"
                 },
                 "data_description": {
+                    "name": "Shown as the entity name, e.g. Heating living room.",
                     "schedule_type": "Cannot be changed later."
                 }
             },
@@ -23,6 +24,8 @@
                     "device_class": "Device class"
                 },
                 "data_description": {
+                    "min": "Lowest value that can be planned.",
+                    "max": "Highest value that can be planned.",
                     "step": "Values are allowed in this step size, counted from the minimum, e.g. 0.5.",
                     "unit_of_measurement": "Optional, e.g. °C or %."
                 }
@@ -144,6 +147,9 @@
         },
         "invalid_option": {
             "message": "\"{value}\" is not one of the options: {options}."
+        },
+        "save_failed": {
+            "message": "The plan of {name} could not be saved: {error}"
         }
     },
     "options": {

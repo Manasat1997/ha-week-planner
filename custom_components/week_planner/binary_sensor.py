@@ -11,6 +11,11 @@ from .planner import WeekPlannerConfigEntry
 from .schedule_logic import TYPE_BOOL
 
 
+# The entities are never polled and only change on their own timer or after
+# an action, so Home Assistant does not need to limit parallel updates.
+PARALLEL_UPDATES = 0
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: WeekPlannerConfigEntry,

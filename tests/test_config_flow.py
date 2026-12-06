@@ -69,3 +69,53 @@ async def test_select_plan(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["options"] == ["open", "shade", "closed"]
+
+
+@pytest.mark.parametrize(
+    ("settings", "errors"),
+    [
+        ({"min": 5, "max": 25, "step": 0}, {"step": "step_not_positive"}),
+        ({"min": 5, "max": 25, "step": -1}, {"step": "step_not_positive"}),
+        ({"min": 0, "max": 100, "step": 0.001}, {"step": "too_many_steps"}),
+    ],
+)
+async def test_number_plan_errors(
+    hass: HomeAssistant, settings: dict, errors: dict
+) -> None:
+    """Invalid value ranges show an error and the form can be fixed."""
+    result = await start(hass, "Target temperature", "number")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], settings)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == errors
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"min": 5, "max": 25, "step": 0.5}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["unit_of_measurement"] == ""
+    assert result["data"]["device_class"] is None
+
+
+@pytest.mark.parametrize(
+    ("options", "errors"),
+    [
+        ([f"option {number}" for number in range(21)], {"options": "too_many_options"}),
+        (["open", "x" * 51], {"options": "option_too_long"}),
+    ],
+)
+async def test_select_plan_errors(
+    hass: HomeAssistant, options: list[str], errors: dict
+) -> None:
+    """Too many or too long options show an error and can be fixed."""
+    result = await start(hass, "Blinds", "select")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"options": options}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == errors
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"options": ["open", "closed"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["options"] == ["open", "closed"]

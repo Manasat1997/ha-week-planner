@@ -11,6 +11,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.week_planner.const import DOMAIN
 from custom_components.week_planner.entity import holiday_dates
@@ -128,3 +129,46 @@ async def test_options_flow_sets_and_clears_calendar(hass: HomeAssistant) -> Non
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert entry.options == {}
+
+
+async def test_calendar_outage_is_logged_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A calendar outage is logged once, and once more when it is back."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-11-30T06:00:00+00:00")
+    readable = True
+
+    async def get_events(call: ServiceCall) -> dict[str, Any]:
+        if not readable:
+            raise HomeAssistantError("calendar is unavailable")
+        return {CALENDAR: {"events": []}}
+
+    hass.services.async_register(
+        "calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY
+    )
+    hass.states.async_set(CALENDAR, "off")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Heating",
+        data={"schedule_type": "bool"},
+        options={"holiday_calendar": CALENDAR},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Every state change of the calendar triggers another read. While it
+    # fails, only the first failure is logged.
+    readable = False
+    for state in ("unavailable", "off", "unavailable"):
+        hass.states.async_set(CALENDAR, state)
+        await hass.async_block_till_done()
+    assert caplog.text.count("cannot be read") == 1
+    assert hass.states.get(ENTITY).state == "off"
+
+    readable = True
+    for state in ("off", "on"):
+        hass.states.async_set(CALENDAR, state)
+        await hass.async_block_till_done()
+    assert caplog.text.count("is readable again") == 1

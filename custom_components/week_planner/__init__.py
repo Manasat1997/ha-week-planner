@@ -49,6 +49,7 @@ from .schedule_logic import (
     KEY_VALUE,
     ALL_DAYS,
     ScheduleError,
+    WeekSchedule,
 )
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -87,15 +88,25 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             for key, value in call.data.items()
             if key in ALL_DAYS or key == KEY_DEFAULT_VALUE
         }
-        for entity in await _async_get_target_entities(hass, call):
+        entities = await _async_get_target_entities(hass, call)
+
+        # First check the new plan for every target, then save. So an error
+        # in one plan never leaves the other targets half changed.
+        validated: list[tuple[WeekPlannerEntity, WeekSchedule]] = []
+        for entity in entities:
             try:
-                await entity.async_set_schedule(raw)
+                validated.append((entity, entity.planner.validate(raw)))
             except ScheduleError as err:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key=err.translation_key,
                     translation_placeholders=err.placeholders,
                 ) from err
+
+        # Saving can still fail (disk full, no write access). That raises a
+        # translated HomeAssistantError from Planner.async_save.
+        for entity, schedule in validated:
+            await entity.async_apply_schedule(schedule)
 
     async def handle_get_schedule(call: ServiceCall) -> ServiceResponse:
         return {

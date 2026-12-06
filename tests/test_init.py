@@ -15,7 +15,12 @@ from pytest_homeassistant_custom_component.common import (
 
 from homeassistant.auth.models import User
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 import homeassistant.util.dt as dt_util
 
 from custom_components.week_planner.const import DOMAIN
@@ -49,7 +54,7 @@ async def add_entry(hass: HomeAssistant, title: str, data: dict[str, Any]) -> Mo
 
 
 async def set_schedule(
-    hass: HomeAssistant, entity_id: str, data: dict[str, Any], user: User | None = None
+    hass: HomeAssistant, entity_id: str | list[str], data: dict[str, Any], user: User | None = None
 ) -> None:
     """Call the set_schedule action, optionally as a given user."""
     await hass.services.async_call(
@@ -212,3 +217,67 @@ async def test_get_schedule(hass: HomeAssistant, berlin: None) -> None:
     assert response[BOOL_ENTITY]["friday"] == [{"from": "17:00", "to": "24:00", "value": True}]
     assert response[BOOL_ENTITY]["default_value"] is None
     assert response[BOOL_ENTITY]["monday"] == []
+
+
+async def test_entity_name(hass: HomeAssistant, berlin: None) -> None:
+    """The plan's title stays the friendly name (has_entity_name, no device)."""
+    await add_entry(hass, "Heating living room", {"schedule_type": "bool"})
+    assert hass.states.get(BOOL_ENTITY).attributes["friendly_name"] == "Heating living room"
+
+
+async def test_set_schedule_changes_all_targets_or_none(
+    hass: HomeAssistant, berlin: None
+) -> None:
+    """An invalid plan for one target leaves every target unchanged."""
+    await add_entry(hass, "Heating living room", {"schedule_type": "bool"})
+    await add_entry(
+        hass,
+        "Target temperature",
+        {"schedule_type": "number", "min": 5.0, "max": 30.0, "step": 0.5},
+    )
+
+    # Without a value the block is valid for the on/off plan, but the number
+    # plan needs one. So nothing may be saved at all.
+    with pytest.raises(ServiceValidationError) as err:
+        await set_schedule(
+            hass,
+            [BOOL_ENTITY, NUMBER_ENTITY],
+            {"monday": [{"from": "06:00", "to": "08:00"}]},
+        )
+    assert err.value.translation_key == "missing_value"
+    assert hass.states.get(BOOL_ENTITY).state == "off"
+    assert hass.states.get(BOOL_ENTITY).attributes["schedule"]["monday"] == []
+
+
+async def test_save_error_raises(hass: HomeAssistant, berlin: None) -> None:
+    """A failed save is reported as a translated error, the old plan stays."""
+    await add_entry(hass, "Heating living room", {"schedule_type": "bool"})
+    with (
+        patch(
+            "homeassistant.helpers.storage.Store.async_save",
+            side_effect=OSError("disk full"),
+        ),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await set_schedule(hass, BOOL_ENTITY, {"monday": [{"from": "06:00", "to": "08:00"}]})
+    assert err.value.translation_key == "save_failed"
+    assert hass.states.get(BOOL_ENTITY).state == "off"
+
+
+async def test_unload_and_reload(hass: HomeAssistant, berlin: None) -> None:
+    """A plan can be unloaded and loaded again without a restart."""
+    entry = await add_entry(hass, "Heating living room", {"schedule_type": "bool"})
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert hass.states.get(BOOL_ENTITY).state == "unavailable"
+
+    # Unloaded plans are no longer a target of the actions.
+    with pytest.raises(ServiceValidationError):
+        await set_schedule(hass, BOOL_ENTITY, {"monday": []})
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(BOOL_ENTITY).state == "off"
