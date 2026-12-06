@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -76,14 +77,33 @@ class Planner:
                 problem,
             )
 
-    async def async_update(self, raw: dict[str, Any]) -> None:
-        """Validate, apply and save a (partial) plan.
+    def validate(self, raw: dict[str, Any]) -> WeekSchedule:
+        """Check a (partial) plan and return the resulting full plan.
 
-        Raises ``ScheduleError`` if the data is invalid; the old plan stays.
+        Nothing is changed or saved yet. Raises ``ScheduleError`` if the data
+        is invalid. Keeping this separate from saving lets an action check all
+        of its targets first, so it never changes only some of them.
         """
-        new_schedule = parse_schedule(raw, self.spec, self.schedule)
-        await self._store.async_save(new_schedule.as_dict(self.spec))
-        self.schedule = new_schedule
+        return parse_schedule(raw, self.spec, self.schedule)
+
+    async def async_save(self, schedule: WeekSchedule) -> None:
+        """Save a validated plan and make it the current one.
+
+        Raises ``HomeAssistantError`` if the file cannot be written; the old
+        plan stays active in that case.
+        """
+        try:
+            await self._store.async_save(schedule.as_dict(self.spec))
+        except OSError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="save_failed",
+                translation_placeholders={
+                    "name": self.entry.title,
+                    "error": str(err),
+                },
+            ) from err
+        self.schedule = schedule
 
     @property
     def holiday_calendar(self) -> str | None:

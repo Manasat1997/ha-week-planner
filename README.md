@@ -170,6 +170,26 @@ The card and the action need the *control* permission on the entity. Regular
 (non-admin) users have it by default. Creating, renaming or deleting a plan
 stays an admin task.
 
+## Removal
+
+1. Delete the Week Planner cards from your dashboards.
+2. *Settings → Devices & services → Week Planner*: delete each plan
+   (⋮ → *Delete*). Its saved plan in `.storage` is deleted with it.
+3. Uninstall **Week Planner** in the Marketplace (HACS), or delete
+   `custom_components/week_planner` after a manual installation.
+4. Restart Home Assistant. The card is no longer loaded in the browsers.
+
+Automations and blueprints that use a plan entity need a different schedule
+afterwards.
+
+## Quality
+
+The integration follows the "Bronze" level of the
+[Integration Quality Scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+plus some "Silver" rules. The status of every rule, including the ones that
+do not apply to a local helper (no device, no login), is listed in
+[`quality_scale.yaml`](custom_components/week_planner/quality_scale.yaml).
+
 ## Releases
 
 Raise `version` in `custom_components/week_planner/manifest.json`, describe

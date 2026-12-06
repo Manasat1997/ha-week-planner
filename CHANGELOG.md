@@ -4,6 +4,57 @@ All notable changes of Week Planner. The section of a version is used as the
 text of its GitHub release, which the Marketplace (HACS) shows as
 "What's changed".
 
+## [1.0.0] - 2026-12-06
+
+**Week Planner is now 1.0.0.** From this version on, the actions
+(`set_schedule`, `get_schedule`), the entity attributes (`next_event`,
+`next_value`, `schedule`, …) and the card options are considered stable.
+An incompatible change to any of them will only come with a new major
+version (2.0.0). Existing plans, entity ids, automations and blueprints keep
+working unchanged; there is nothing to do after the update.
+
+This release brings the integration to the "Bronze" level of the Home
+Assistant Integration Quality Scale plus the Silver rules for actions,
+unavailability, logging, parallel updates, unloading and re-authentication.
+The status of every rule is listed in
+`custom_components/week_planner/quality_scale.yaml`.
+
+### Changed
+
+- **No half-changed plans anymore.** When `set_schedule` targets several
+  plans at once, all of them are checked first and only then saved. If one
+  plan is invalid (for example a block without value in a number plan),
+  none of the plans is changed. Before, the plans in front of the invalid
+  one were already saved.
+- **Clear error when a plan cannot be saved.** If the plan file cannot be
+  written (for example a full disk), the action now fails with a readable,
+  translated message ("The plan … could not be saved") instead of an
+  internal error. The old plan stays active.
+- **Holiday calendar outages are logged once.** If the holiday calendar of
+  a plan cannot be read, a warning appears once in the log, and an info
+  message once it is readable again. Before, every attempt was only a debug
+  message, so an outage went unnoticed. During Home Assistant's start, a
+  calendar that is not loaded yet is still only a debug message. As before,
+  the weekdays apply while the calendar is missing.
+- **Clearer setup form.** Name, minimum and maximum got a short help text
+  (English and German).
+- Internal: entities use `has_entity_name` and both platforms set
+  `PARALLEL_UPDATES`, as Home Assistant recommends. Names and entity ids do
+  not change.
+
+### Documentation
+
+- README: new sections "Removal" (how to remove the integration completely)
+  and "Quality".
+- New `quality_scale.yaml` with the status of every Quality Scale rule and
+  the reason for each rule that does not apply (no device, no login).
+
+### Tests
+
+- New tests for all form errors of the setup, multi-target actions, save
+  errors, unloading and reloading, the entity name and the once-only
+  logging of calendar outages. The setup flow is now fully covered.
+
 ## [0.4.0] - 2026-11-30
 
 ### New

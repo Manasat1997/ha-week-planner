@@ -10,6 +10,7 @@
                     "schedule_type": "Typ"
                 },
                 "data_description": {
+                    "name": "Wird als Name der Entität angezeigt, z. B. Heizung Wohnzimmer.",
                     "schedule_type": "Kann später nicht geändert werden."
                 }
             },
@@ -23,6 +24,8 @@
                     "device_class": "Geräteklasse"
                 },
                 "data_description": {
+                    "min": "Kleinster Wert, der geplant werden kann.",
+                    "max": "Größter Wert, der geplant werden kann.",
                     "step": "Erlaubt sind Werte in dieser Schrittweite, gezählt ab dem Minimum, z. B. 0,5.",
                     "unit_of_measurement": "Optional, z. B. °C oder %."
                 }
@@ -144,6 +147,9 @@
         },
         "invalid_option": {
             "message": "„{value}“ ist keine der Optionen: {options}."
+        },
+        "save_failed": {
+            "message": "Der Plan {name} konnte nicht gespeichert werden: {error}"
         }
     },
     "options": {
